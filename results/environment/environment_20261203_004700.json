@@ -1,0 +1,19 @@
+﻿{
+    "capture_timestamp":  "2026-12-03T00:47:00.3554819+05:30",
+    "computer_name":  "DESKTOP-DDMGNUG",
+    "operating_system":  "Microsoft Windows 11 Home Insider Preview Single Language",
+    "processor":  "11th Gen Intel(R) Core(TM) i5-11300H @ 3.10GHz",
+    "logical_processors":  8,
+    "total_physical_memory_bytes":  8323588096,
+    "powershell_version":  "5.1.26100.10032",
+    "architecture":  "AMD64",
+    "compiler":  "C:\\MinGW\\bin\\g++.exe",
+    "cuda_compiler":  "C:\\Program Files\\NVIDIA GPU Computing Toolkit\\CUDA\\v13.5\\bin\\nvcc.exe",
+    "nvidia_smi":  "C:\\WINDOWS\\system32\\nvidia-smi.exe",
+    "gpu_information":  [
+                            "NVIDIA GeForce GTX 1650, 4096 MiB, 7.5, 610.91"
+                        ],
+    "git_version":  "git version 2.56.1.windows.2",
+    "git_commit":  "HEAD",
+    "git_branch":  "master"
+}
