@@ -1,0 +1,1230 @@
+
+================================================================================
+FILE: CMakeLists.txt
+================================================================================
+cmake_minimum_required(VERSION 3.24)
+
+project(LKF_EKF_Research
+    VERSION 1.0.0
+    DESCRIPTION "Modular LKF and EKF CPU-GPU heterogeneous tracking research"
+    LANGUAGES C CXX
+)
+
+# ------------------------------------------------------------
+# Language configuration
+# ------------------------------------------------------------
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+# ------------------------------------------------------------
+# Build options
+# ------------------------------------------------------------
+
+option(KF_ENABLE_OPENMP "Enable OpenMP CPU parallelism" ON)
+option(KF_ENABLE_CUDA "Enable NVIDIA CUDA components" OFF)
+option(KF_BUILD_TESTS "Build project tests" OFF)
+option(KF_BUILD_DETECTION "Build the computer vision detection module" OFF)
+
+# ------------------------------------------------------------
+# Compiler warnings
+# ------------------------------------------------------------
+
+if(MSVC)
+    add_compile_options(/W4)
+else()
+    add_compile_options(-Wall -Wextra -Wpedantic)
+endif()
+
+# ------------------------------------------------------------
+# Include directories
+# ------------------------------------------------------------
+
+include_directories(
+    ${PROJECT_SOURCE_DIR}/include
+    ${PROJECT_SOURCE_DIR}/detection/include
+)
+
+# ------------------------------------------------------------
+# OpenMP
+# ------------------------------------------------------------
+
+if(KF_ENABLE_OPENMP)
+    find_package(OpenMP QUIET)
+
+    if(OpenMP_CXX_FOUND)
+        message(STATUS "OpenMP support enabled")
+    else()
+        message(WARNING "OpenMP was not found. CPU parallel targets may be unavailable.")
+    endif()
+endif()
+
+# ------------------------------------------------------------
+# CUDA
+# ------------------------------------------------------------
+
+if(KF_ENABLE_CUDA)
+    include(CheckLanguage)
+    check_language(CUDA)
+
+    if(CMAKE_CUDA_COMPILER)
+        enable_language(CUDA)
+        find_package(CUDAToolkit REQUIRED)
+
+        set(CMAKE_CUDA_STANDARD 17)
+        set(CMAKE_CUDA_STANDARD_REQUIRED ON)
+
+        message(STATUS "CUDA compiler: ${CMAKE_CUDA_COMPILER}")
+    else()
+        message(FATAL_ERROR
+            "CUDA was requested, but no CUDA compiler was found."
+        )
+    endif()
+endif()
+
+# ------------------------------------------------------------
+# Common CPU library
+# ------------------------------------------------------------
+
+file(GLOB_RECURSE COMMON_CPU_SOURCES CONFIGURE_DEPENDS
+    "${PROJECT_SOURCE_DIR}/src/common/*.cpp"
+)
+
+if(COMMON_CPU_SOURCES)
+    add_library(kf_common STATIC ${COMMON_CPU_SOURCES})
+
+    target_include_directories(kf_common PUBLIC
+        "${PROJECT_SOURCE_DIR}/include"
+    )
+endif()
+
+# ------------------------------------------------------------
+# LKF CPU implementations
+# Original and upgraded remain separate.
+# ------------------------------------------------------------
+
+foreach(VARIANT IN ITEMS original upgraded)
+
+    file(GLOB_RECURSE LKF_CPU_SOURCES CONFIGURE_DEPENDS
+        "${PROJECT_SOURCE_DIR}/src/lkf/${VARIANT}/cpu/*.cpp"
+    )
+
+    if(LKF_CPU_SOURCES)
+        set(TARGET_NAME "lkf_${VARIANT}_cpu")
+
+        add_library(${TARGET_NAME} STATIC ${LKF_CPU_SOURCES})
+
+        target_include_directories(${TARGET_NAME} PUBLIC
+            "${PROJECT_SOURCE_DIR}/include"
+        )
+
+        if(TARGET kf_common)
+            target_link_libraries(${TARGET_NAME} PUBLIC kf_common)
+        endif()
+
+        if(OpenMP_CXX_FOUND)
+            target_link_libraries(${TARGET_NAME} PUBLIC OpenMP::OpenMP_CXX)
+        endif()
+    endif()
+
+endforeach()
+
+# ------------------------------------------------------------
+# EKF CPU implementations
+# Original and upgraded remain separate.
+# ------------------------------------------------------------
+
+foreach(VARIANT IN ITEMS original upgraded)
+
+    file(GLOB_RECURSE EKF_CPU_SOURCES CONFIGURE_DEPENDS
+        "${PROJECT_SOURCE_DIR}/src/ekf/${VARIANT}/cpu/*.cpp"
+    )
+
+    if(EKF_CPU_SOURCES)
+        set(TARGET_NAME "ekf_${VARIANT}_cpu")
+
+        add_library(${TARGET_NAME} STATIC ${EKF_CPU_SOURCES})
+
+        target_include_directories(${TARGET_NAME} PUBLIC
+            "${PROJECT_SOURCE_DIR}/include"
+        )
+
+        if(TARGET kf_common)
+            target_link_libraries(${TARGET_NAME} PUBLIC kf_common)
+        endif()
+
+        if(OpenMP_CXX_FOUND)
+            target_link_libraries(${TARGET_NAME} PUBLIC OpenMP::OpenMP_CXX)
+        endif()
+    endif()
+
+endforeach()
+
+# ------------------------------------------------------------
+# Adaptive execution and calibration
+# ------------------------------------------------------------
+
+file(GLOB_RECURSE ADAPTIVE_SOURCES CONFIGURE_DEPENDS
+    "${PROJECT_SOURCE_DIR}/src/adaptive/*.cpp"
+    "${PROJECT_SOURCE_DIR}/src/calibration/*.cpp"
+)
+
+if(ADAPTIVE_SOURCES)
+    add_library(kf_adaptive STATIC ${ADAPTIVE_SOURCES})
+
+    target_include_directories(kf_adaptive PUBLIC
+        "${PROJECT_SOURCE_DIR}/include"
+    )
+
+    if(TARGET kf_common)
+        target_link_libraries(kf_adaptive PUBLIC kf_common)
+    endif()
+endif()
+
+# ------------------------------------------------------------
+# Optional CUDA libraries
+# ------------------------------------------------------------
+
+if(KF_ENABLE_CUDA)
+
+    foreach(VARIANT IN ITEMS original upgraded)
+
+        file(GLOB_RECURSE LKF_GPU_SOURCES CONFIGURE_DEPENDS
+            "${PROJECT_SOURCE_DIR}/src/lkf/${VARIANT}/gpu/*.cu"
+        )
+
+        if(LKF_GPU_SOURCES)
+            add_library("lkf_${VARIANT}_gpu" STATIC ${LKF_GPU_SOURCES})
+
+            target_include_directories("lkf_${VARIANT}_gpu" PUBLIC
+                "${PROJECT_SOURCE_DIR}/include"
+            )
+
+            target_link_libraries("lkf_${VARIANT}_gpu" PUBLIC
+                CUDA::cudart
+            )
+
+            set_target_properties("lkf_${VARIANT}_gpu" PROPERTIES
+                CUDA_SEPARABLE_COMPILATION ON
+            )
+        endif()
+
+        file(GLOB_RECURSE EKF_GPU_SOURCES CONFIGURE_DEPENDS
+            "${PROJECT_SOURCE_DIR}/src/ekf/${VARIANT}/gpu/*.cu"
+        )
+
+        if(EKF_GPU_SOURCES)
+            add_library("ekf_${VARIANT}_gpu" STATIC ${EKF_GPU_SOURCES})
+
+            target_include_directories("ekf_${VARIANT}_gpu" PUBLIC
+                "${PROJECT_SOURCE_DIR}/include"
+            )
+
+            target_link_libraries("ekf_${VARIANT}_gpu" PUBLIC
+                CUDA::cudart
+            )
+
+            set_target_properties("ekf_${VARIANT}_gpu" PROPERTIES
+                CUDA_SEPARABLE_COMPILATION ON
+            )
+        endif()
+
+    endforeach()
+
+endif()
+
+# ------------------------------------------------------------
+# Optional detection module
+# ------------------------------------------------------------
+
+if(KF_BUILD_DETECTION)
+    find_package(OpenCV REQUIRED)
+
+    file(GLOB_RECURSE DETECTION_SOURCES CONFIGURE_DEPENDS
+        "${PROJECT_SOURCE_DIR}/detection/src/*.cpp"
+    )
+
+    if(DETECTION_SOURCES)
+        add_library(kf_detection STATIC ${DETECTION_SOURCES})
+
+        target_include_directories(kf_detection PUBLIC
+            "${PROJECT_SOURCE_DIR}/detection/include"
+        )
+
+        target_link_libraries(kf_detection PUBLIC ${OpenCV_LIBS})
+    endif()
+endif()
+
+# ------------------------------------------------------------
+# Optional tests
+# ------------------------------------------------------------
+
+if(KF_BUILD_TESTS)
+    enable_testing()
+    message(STATUS "Test infrastructure enabled; test targets will be added in a later stage.")
+endif()
+
+# ------------------------------------------------------------
+# Build summary
+# ------------------------------------------------------------
+
+message(STATUS "------------------------------------------")
+message(STATUS "LKF-EKF Research Project Configuration")
+message(STATUS "------------------------------------------")
+message(STATUS "Project directory: ${PROJECT_SOURCE_DIR}")
+message(STATUS "C++ standard: ${CMAKE_CXX_STANDARD}")
+message(STATUS "OpenMP requested: ${KF_ENABLE_OPENMP}")
+message(STATUS "CUDA requested: ${KF_ENABLE_CUDA}")
+message(STATUS "Tests requested: ${KF_BUILD_TESTS}")
+message(STATUS "Detection requested: ${KF_BUILD_DETECTION}")
+message(STATUS "------------------------------------------")
+
+
+================================================================================
+FILE: include\common\lkf_types.hpp
+================================================================================
+#pragma once
+
+#include <array>
+
+namespace kf::common {
+
+using Matrix3 = std::array<double, 9>;
+
+struct LkfState {
+    // [x, y, z, vx, vy, vz]
+    std::array<double, 6> value{};
+};
+
+struct LkfCovariance {
+    // P = [ A  C  ]
+    //     [ C' D  ]
+    // A and D are symmetric; C is a general 3x3 matrix.
+    Matrix3 A{};
+    Matrix3 C{};
+    Matrix3 D{};
+};
+
+struct LkfMeasurement {
+    // Cartesian position measurement [zx, zy, zz].
+    std::array<double, 3> position{};
+    Matrix3 R{};
+};
+
+struct LkfInnovation {
+    std::array<double, 3> value{};
+};
+
+struct LkfInnovationCovariance {
+    Matrix3 S{};
+};
+
+} // namespace kf::common
+
+namespace kf::lkf::original {
+
+using kf::common::LkfState;
+using kf::common::LkfCovariance;
+using kf::common::LkfMeasurement;
+using kf::common::LkfInnovation;
+using kf::common::LkfInnovationCovariance;
+
+// Stage 1: X_hat(-) = F * X_hat(+)
+void predict_state(
+    const LkfState& previous,
+    double dt,
+    LkfState& predicted
+);
+
+// Stage 2: P(-) = F * P(+) * F^T + Q
+void predict_covariance(
+    const LkfCovariance& previous,
+    double dt,
+    double acceleration_noise_std,
+    LkfCovariance& predicted
+);
+
+// Stage 3: y = Z - H * X_hat(-)
+void calculate_innovation(
+    const LkfState& predicted,
+    const LkfMeasurement& measurement,
+    LkfInnovation& innovation
+);
+
+// Stage 4: S = H * P(-) * H^T + R
+void calculate_innovation_covariance(
+    const LkfCovariance& predicted,
+    const LkfMeasurement& measurement,
+    LkfInnovationCovariance& innovation_covariance
+);
+
+} // namespace kf::lkf::original
+
+namespace kf::common {
+struct LkfKalmanGain {
+    // 6x3 row-major Kalman gain
+    std::array<double, 18> K{};
+};
+}
+
+namespace kf::lkf::original {
+using kf::common::LkfKalmanGain;
+
+// Stage 5
+bool calculate_kalman_gain(
+    const LkfCovariance& predicted,
+    const LkfInnovationCovariance& innovation_covariance,
+    LkfKalmanGain& gain
+);
+
+// Stage 6
+void correct_state(
+    const LkfState& predicted,
+    const LkfInnovation& innovation,
+    const LkfKalmanGain& gain,
+    LkfState& corrected
+);
+
+// Stage 7
+void correct_covariance(
+    const LkfCovariance& predicted,
+    const LkfMeasurement& measurement,
+    const LkfKalmanGain& gain,
+    LkfCovariance& corrected
+);
+}
+
+
+================================================================================
+FILE: include\lkf\original\lkf_original.hpp
+================================================================================
+#pragma once
+
+#include "common/lkf_types.hpp"
+
+#include "lkf/original/steps/step_01_state_prediction.hpp"
+#include "lkf/original/steps/step_02_covariance_prediction.hpp"
+#include "lkf/original/steps/step_03_innovation_calculation.hpp"
+#include "lkf/original/steps/step_04_innovation_covariance.hpp"
+#include "lkf/original/steps/step_05_kalman_gain.hpp"
+#include "lkf/original/steps/step_06_state_correction.hpp"
+#include "lkf/original/steps/step_07_joseph_covariance_correction.hpp"
+
+
+================================================================================
+FILE: src\lkf\original\cpu\lkf_original_cpu_sequential.cpp
+================================================================================
+#include "lkf/lkf_original.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
+namespace kf {
+namespace lkf {
+namespace {
+
+template <std::size_t R, std::size_t K, std::size_t C>
+std::array<double, R * C> matrix_multiply(
+    const std::array<double, R * K>& A,
+    const std::array<double, K * C>& B)
+{
+    std::array<double, R * C> result{};
+
+    for (std::size_t r = 0; r < R; ++r) {
+        for (std::size_t c = 0; c < C; ++c) {
+            double sum = 0.0;
+
+            for (std::size_t k = 0; k < K; ++k) {
+                sum += A[r * K + k] * B[k * C + c];
+            }
+
+            result[r * C + c] = sum;
+        }
+    }
+
+    return result;
+}
+
+template <std::size_t R, std::size_t C>
+std::array<double, R * C> transpose(
+    const std::array<double, R * C>& A)
+{
+    std::array<double, R * C> result{};
+
+    for (std::size_t r = 0; r < R; ++r) {
+        for (std::size_t c = 0; c < C; ++c) {
+            result[c * R + r] = A[r * C + c];
+        }
+    }
+
+    return result;
+}
+
+template <std::size_t N>
+bool all_finite(const std::array<double, N>& values)
+{
+    for (double value : values) {
+        if (!std::isfinite(value)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Conventional 3x3 inverse using the adjugate/determinant formula.
+// This belongs to the original implementation, not the upgraded solver.
+bool inverse_3x3(
+    const MeasurementCovariance& A,
+    MeasurementCovariance& inverse)
+{
+    const double a = A[0];
+    const double b = A[1];
+    const double c = A[2];
+    const double d = A[3];
+    const double e = A[4];
+    const double f = A[5];
+    const double g = A[6];
+    const double h = A[7];
+    const double i = A[8];
+
+    const double c00 = e * i - f * h;
+    const double c01 = f * g - d * i;
+    const double c02 = d * h - e * g;
+
+    const double determinant =
+        a * c00 + b * c01 + c * c02;
+
+    if (!std::isfinite(determinant) || determinant == 0.0) {
+        return false;
+    }
+
+    const double reciprocal = 1.0 / determinant;
+
+    inverse[0] = c00 * reciprocal;
+    inverse[1] = (c * h - b * i) * reciprocal;
+    inverse[2] = (b * f - c * e) * reciprocal;
+
+    inverse[3] = c01 * reciprocal;
+    inverse[4] = (a * i - c * g) * reciprocal;
+    inverse[5] = (c * d - a * f) * reciprocal;
+
+    inverse[6] = c02 * reciprocal;
+    inverse[7] = (b * g - a * h) * reciprocal;
+    inverse[8] = (a * e - b * d) * reciprocal;
+
+    return all_finite(inverse);
+}
+
+bool valid_parameters(const Parameters& p)
+{
+    if (!std::isfinite(p.dt) ||
+        !std::isfinite(p.acceleration_variance) ||
+        p.dt < 0.0 ||
+        p.acceleration_variance < 0.0) {
+        return false;
+    }
+
+    return all_finite(p.R);
+}
+
+} // namespace
+
+bool original_sequential_step(
+    Track& track,
+    const Measurement& measurement,
+    const Parameters& parameters)
+{
+    if (!valid_parameters(parameters) ||
+        !all_finite(track.x) ||
+        !all_finite(track.P)) {
+        return false;
+    }
+
+    if (measurement.valid && !all_finite(measurement.z)) {
+        return false;
+    }
+
+    constexpr std::size_t N = STATE_DIM;
+    constexpr std::size_t M = MEAS_DIM;
+
+    // Standard constant-velocity state-transition matrix F.
+    std::array<double, N * N> F{};
+
+    for (std::size_t i = 0; i < N; ++i) {
+        F[i * N + i] = 1.0;
+    }
+
+    for (std::size_t axis = 0; axis < 3; ++axis) {
+        F[axis * N + axis + 3] = parameters.dt;
+    }
+
+    const auto Ft = transpose<N, N>(F);
+
+    // Standard measurement matrix H = [I3 0].
+    std::array<double, M * N> H{};
+
+    for (std::size_t i = 0; i < M; ++i) {
+        H[i * N + i] = 1.0;
+    }
+
+    const auto Ht = transpose<M, N>(H);
+
+    // ---------------------------------------------------------
+    // 1. State prediction: x_pred = F * x
+    // ---------------------------------------------------------
+
+    StateVector x_pred{};
+
+    for (std::size_t r = 0; r < N; ++r) {
+        for (std::size_t c = 0; c < N; ++c) {
+            x_pred[r] += F[r * N + c] * track.x[c];
+        }
+    }
+
+    // ---------------------------------------------------------
+    // 2. Covariance prediction: P_pred = F * P * F^T + Q
+    // ---------------------------------------------------------
+
+    const auto FP = matrix_multiply<N, N, N>(F, track.P);
+    auto P_pred = matrix_multiply<N, N, N>(FP, Ft);
+
+    const double dt = parameters.dt;
+    const double dt2 = dt * dt;
+    const double dt3 = dt2 * dt;
+    const double dt4 = dt2 * dt2;
+
+    const double q_pp =
+        parameters.acceleration_variance * dt4 / 4.0;
+
+    const double q_pv =
+        parameters.acceleration_variance * dt3 / 2.0;
+
+    const double q_vv =
+        parameters.acceleration_variance * dt2;
+
+    // Q = [[q_pp I3, q_pv I3],
+    //      [q_pv I3, q_vv I3]]
+    for (std::size_t axis = 0; axis < 3; ++axis) {
+        P_pred[axis * N + axis] += q_pp;
+        P_pred[axis * N + axis + 3] += q_pv;
+        P_pred[(axis + 3) * N + axis] += q_pv;
+        P_pred[(axis + 3) * N + axis + 3] += q_vv;
+    }
+
+    if (!all_finite(x_pred) || !all_finite(P_pred)) {
+        return false;
+    }
+
+    // A missing measurement means prediction-only processing.
+    if (!measurement.valid) {
+        track.x = x_pred;
+        track.P = P_pred;
+        return true;
+    }
+
+    // ---------------------------------------------------------
+    // 3. Innovation: y = z - H * x_pred
+    // ---------------------------------------------------------
+
+    MeasurementVector innovation{};
+
+    for (std::size_t r = 0; r < M; ++r) {
+        double predicted_measurement = 0.0;
+
+        for (std::size_t c = 0; c < N; ++c) {
+            predicted_measurement +=
+                H[r * N + c] * x_pred[c];
+        }
+
+        innovation[r] =
+            measurement.z[r] - predicted_measurement;
+    }
+
+    // ---------------------------------------------------------
+    // 4. Innovation covariance: S = H * P_pred * H^T + R
+    // ---------------------------------------------------------
+
+    const auto HP = matrix_multiply<M, N, N>(H, P_pred);
+    auto S = matrix_multiply<M, N, M>(HP, Ht);
+
+    for (std::size_t i = 0; i < M * M; ++i) {
+        S[i] += parameters.R[i];
+    }
+
+    // ---------------------------------------------------------
+    // 5. Conventional inverse of the innovation covariance
+    // ---------------------------------------------------------
+
+    MeasurementCovariance S_inverse{};
+
+    if (!inverse_3x3(S, S_inverse)) {
+        return false;
+    }
+
+    // ---------------------------------------------------------
+    // 6. Kalman gain: K = P_pred * H^T * inverse(S)
+    // ---------------------------------------------------------
+
+    const auto PHt =
+        matrix_multiply<N, N, M>(P_pred, Ht);
+
+    const auto K =
+        matrix_multiply<N, M, M>(PHt, S_inverse);
+
+    // ---------------------------------------------------------
+    // 7. State correction: x_new = x_pred + K * innovation
+    // ---------------------------------------------------------
+
+    StateVector x_new = x_pred;
+
+    for (std::size_t r = 0; r < N; ++r) {
+        double correction = 0.0;
+
+        for (std::size_t c = 0; c < M; ++c) {
+            correction += K[r * M + c] * innovation[c];
+        }
+
+        x_new[r] += correction;
+    }
+
+    // ---------------------------------------------------------
+    // 8. Joseph covariance correction:
+    //    P_new = (I-KH)P_pred(I-KH)^T + K R K^T
+    // ---------------------------------------------------------
+
+    std::array<double, N * N> identity{};
+
+    for (std::size_t i = 0; i < N; ++i) {
+        identity[i * N + i] = 1.0;
+    }
+
+    const auto KH =
+        matrix_multiply<N, M, N>(K, H);
+
+    std::array<double, N * N> I_minus_KH{};
+
+    for (std::size_t i = 0; i < N * N; ++i) {
+        I_minus_KH[i] = identity[i] - KH[i];
+    }
+
+    const auto AP =
+        matrix_multiply<N, N, N>(I_minus_KH, P_pred);
+
+    const auto A_transpose =
+        transpose<N, N>(I_minus_KH);
+
+    auto P_new =
+        matrix_multiply<N, N, N>(AP, A_transpose);
+
+    const auto KR =
+        matrix_multiply<N, M, M>(K, parameters.R);
+
+    const auto Kt =
+        transpose<N, M>(K);
+
+    const auto KRKt =
+        matrix_multiply<N, M, N>(KR, Kt);
+
+    for (std::size_t i = 0; i < N * N; ++i) {
+        P_new[i] += KRKt[i];
+    }
+
+    if (!all_finite(x_new) || !all_finite(P_new)) {
+        return false;
+    }
+
+    // Commit only after the complete update succeeds.
+    track.x = x_new;
+    track.P = P_new;
+
+    return true;
+}
+
+} // namespace lkf
+} // namespace kf
+
+================================================================================
+FILE: src\lkf\original\cpu\lkf_original_batch_cpu.cpp
+================================================================================
+#include "lkf/lkf_batch_cpu.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <limits>
+#include <vector>
+
+#ifdef _OPENMP
+#include <omp.h>
+#endif
+
+namespace kf {
+namespace lkf {
+namespace {
+
+bool execute_batch(
+    std::vector<Track>& tracks,
+    const std::vector<Measurement>& measurements,
+    const Parameters& parameters,
+    bool parallel,
+    std::size_t worker_count)
+{
+    if (tracks.size() != measurements.size()) {
+        return false;
+    }
+
+    if (tracks.empty()) {
+        return true;
+    }
+
+    // Work on a candidate copy. The caller's batch is committed
+    // only when every individual track update succeeds.
+    std::vector<Track> candidate = tracks;
+    std::vector<unsigned char> succeeded(candidate.size(), 0);
+
+    const std::size_t count = candidate.size();
+
+#ifdef _OPENMP
+    if (parallel) {
+        std::size_t requested = worker_count;
+
+        if (requested == 0) {
+            requested = static_cast<std::size_t>(omp_get_max_threads());
+        }
+
+        requested = std::max<std::size_t>(1, requested);
+        requested = std::min(requested, count);
+
+        const std::size_t max_int =
+            static_cast<std::size_t>((std::numeric_limits<int>::max)());
+
+        requested = std::min(requested, max_int);
+        const int thread_count = static_cast<int>(requested);
+
+        const std::ptrdiff_t signed_count =
+            static_cast<std::ptrdiff_t>(count);
+
+        #pragma omp parallel for schedule(static) num_threads(thread_count)
+        for (std::ptrdiff_t i = 0; i < signed_count; ++i) {
+            const std::size_t index = static_cast<std::size_t>(i);
+
+            succeeded[index] =
+                original_sequential_step(
+                    candidate[index],
+                    measurements[index],
+                    parameters
+                ) ? 1 : 0;
+        }
+    }
+    else
+#endif
+    {
+        (void)worker_count;
+
+        for (std::size_t i = 0; i < count; ++i) {
+            succeeded[i] =
+                original_sequential_step(
+                    candidate[i],
+                    measurements[i],
+                    parameters
+                ) ? 1 : 0;
+        }
+    }
+
+    const bool all_succeeded =
+        std::all_of(
+            succeeded.begin(),
+            succeeded.end(),
+            [](unsigned char value) {
+                return value != 0;
+            }
+        );
+
+    if (!all_succeeded) {
+        return false;
+    }
+
+    tracks.swap(candidate);
+    return true;
+}
+
+} // namespace
+
+bool original_batch_sequential(
+    std::vector<Track>& tracks,
+    const std::vector<Measurement>& measurements,
+    const Parameters& parameters)
+{
+    return execute_batch(
+        tracks,
+        measurements,
+        parameters,
+        false,
+        1
+    );
+}
+
+bool original_batch_openmp(
+    std::vector<Track>& tracks,
+    const std::vector<Measurement>& measurements,
+    const Parameters& parameters,
+    std::size_t worker_count)
+{
+    return execute_batch(
+        tracks,
+        measurements,
+        parameters,
+        true,
+        worker_count
+    );
+}
+
+bool original_batch_openmp_available() noexcept
+{
+#ifdef _OPENMP
+    return true;
+#else
+    return false;
+#endif
+}
+
+} // namespace lkf
+} // namespace kf
+
+================================================================================
+FILE: src\lkf\original\gpu\lkf_original_gpu.cu
+================================================================================
+#include "lkf/lkf_original_gpu.hpp"
+
+#include <cuda_runtime.h>
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <vector>
+
+namespace kf {
+namespace lkf {
+namespace {
+
+__device__ bool finite_value(double x) {
+    return isfinite(x);
+}
+
+__global__ void original_lkf_kernel(
+    const double* input_x,
+    const double* input_p,
+    const double* input_z,
+    const int* input_valid,
+    double* output_x,
+    double* output_p,
+    int* status,
+    int count,
+    double dt,
+    double q,
+    const double* R)
+{
+    const int n = blockIdx.x * blockDim.x + threadIdx.x;
+    if (n >= count) return;
+
+    double x[6], P[36], F[36], FP[36], Pp[36];
+    double xp[6], S[9], invS[9], K[18];
+    double A[36], AP[36], Pnew[36];
+
+    for (int i = 0; i < 6; ++i) {
+        x[i] = input_x[n * 6 + i];
+        if (!finite_value(x[i])) { status[n] = 0; return; }
+    }
+    for (int i = 0; i < 36; ++i) {
+        P[i] = input_p[n * 36 + i];
+        if (!finite_value(P[i])) { status[n] = 0; return; }
+    }
+
+    if (!finite_value(dt) || !finite_value(q) || dt < 0.0 || q < 0.0) {
+        status[n] = 0; return;
+    }
+    for (int i = 0; i < 9; ++i) {
+        if (!finite_value(R[i])) { status[n] = 0; return; }
+    }
+
+    // Constant-velocity transition matrix.
+    for (int i = 0; i < 36; ++i) F[i] = 0.0;
+    for (int i = 0; i < 6; ++i) F[i * 6 + i] = 1.0;
+    for (int i = 0; i < 3; ++i) F[i * 6 + i + 3] = dt;
+
+    // x^- = F x.
+    for (int i = 0; i < 3; ++i) xp[i] = x[i] + dt * x[i + 3];
+    for (int i = 3; i < 6; ++i) xp[i] = x[i];
+
+    // P^- = F P F^T.
+    for (int i = 0; i < 6; ++i) {
+        for (int j = 0; j < 6; ++j) {
+            double sum = 0.0;
+            for (int k = 0; k < 6; ++k)
+                sum += F[i * 6 + k] * P[k * 6 + j];
+            FP[i * 6 + j] = sum;
+        }
+    }
+    for (int i = 0; i < 6; ++i) {
+        for (int j = 0; j < 6; ++j) {
+            double sum = 0.0;
+            for (int k = 0; k < 6; ++k)
+                sum += FP[i * 6 + k] * F[j * 6 + k];
+            Pp[i * 6 + j] = sum;
+        }
+    }
+
+    const double dt2 = dt * dt;
+    const double dt3 = dt2 * dt;
+    const double dt4 = dt2 * dt2;
+    const double qpp = q * dt4 / 4.0;
+    const double qpv = q * dt3 / 2.0;
+    const double qvv = q * dt2;
+
+    for (int i = 0; i < 3; ++i) {
+        Pp[i * 6 + i] += qpp;
+        Pp[i * 6 + i + 3] += qpv;
+        Pp[(i + 3) * 6 + i] += qpv;
+        Pp[(i + 3) * 6 + i + 3] += qvv;
+    }
+
+    // Missing observation: prediction-only update.
+    if (input_valid[n] == 0) {
+        for (int i = 0; i < 6; ++i) output_x[n * 6 + i] = xp[i];
+        for (int i = 0; i < 36; ++i) output_p[n * 36 + i] = Pp[i];
+        for (int i = 0; i < 6; ++i)
+            if (!finite_value(xp[i])) { status[n] = 0; return; }
+        for (int i = 0; i < 36; ++i)
+            if (!finite_value(Pp[i])) { status[n] = 0; return; }
+        status[n] = 1;
+        return;
+    }
+
+    // S = H P^- H^T + R, with H = [I3 0].
+    for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < 3; ++j)
+            S[i * 3 + j] = Pp[i * 6 + j] + R[i * 3 + j];
+
+    const double a=S[0], b=S[1], c=S[2];
+    const double d=S[3], e=S[4], f=S[5];
+    const double g=S[6], h=S[7], t=S[8];
+
+    const double det =
+        a*(e*t-f*h) - b*(d*t-f*g) + c*(d*h-e*g);
+
+    if (!finite_value(det) || det == 0.0) { status[n] = 0; return; }
+
+    const double r = 1.0 / det;
+    invS[0]=(e*t-f*h)*r; invS[1]=(c*h-b*t)*r; invS[2]=(b*f-c*e)*r;
+    invS[3]=(f*g-d*t)*r; invS[4]=(a*t-c*g)*r; invS[5]=(c*d-a*f)*r;
+    invS[6]=(d*h-e*g)*r; invS[7]=(b*g-a*h)*r; invS[8]=(a*e-b*d)*r;
+
+    // K = P^- H^T S^-1.
+    for (int i = 0; i < 6; ++i) {
+        for (int j = 0; j < 3; ++j) {
+            double sum = 0.0;
+            for (int k = 0; k < 3; ++k)
+                sum += Pp[i * 6 + k] * invS[k * 3 + j];
+            K[i * 3 + j] = sum;
+        }
+    }
+
+    double innovation[3];
+    for (int i = 0; i < 3; ++i) {
+        const double z = input_z[n * 3 + i];
+        if (!finite_value(z)) { status[n] = 0; return; }
+        innovation[i] = z - xp[i];
+    }
+
+    double xc[6];
+    for (int i = 0; i < 6; ++i) {
+        double sum = 0.0;
+        for (int j = 0; j < 3; ++j) sum += K[i * 3 + j] * innovation[j];
+        xc[i] = xp[i] + sum;
+    }
+
+    // Joseph form: P = (I-KH)P^-(I-KH)^T + K R K^T.
+    for (int i = 0; i < 6; ++i) {
+        for (int j = 0; j < 6; ++j) {
+            const double kh = (j < 3) ? K[i * 3 + j] : 0.0;
+            A[i * 6 + j] = (i == j ? 1.0 : 0.0) - kh;
+        }
+    }
+
+    for (int i = 0; i < 6; ++i)
+        for (int j = 0; j < 6; ++j) {
+            double sum = 0.0;
+            for (int k = 0; k < 6; ++k) sum += A[i * 6 + k] * Pp[k * 6 + j];
+            AP[i * 6 + j] = sum;
+        }
+
+    for (int i = 0; i < 6; ++i)
+        for (int j = 0; j < 6; ++j) {
+            double sum = 0.0;
+            for (int k = 0; k < 6; ++k) sum += AP[i * 6 + k] * A[j * 6 + k];
+            Pnew[i * 6 + j] = sum;
+        }
+
+    for (int i = 0; i < 6; ++i)
+        for (int j = 0; j < 6; ++j) {
+            double sum = 0.0;
+            for (int k = 0; k < 3; ++k)
+                for (int m = 0; m < 3; ++m)
+                    sum += K[i * 3 + k] * R[k * 3 + m] * K[j * 3 + m];
+            Pnew[i * 6 + j] += sum;
+        }
+
+    for (int i = 0; i < 6; ++i) {
+        if (!finite_value(xc[i])) { status[n] = 0; return; }
+        output_x[n * 6 + i] = xc[i];
+    }
+    for (int i = 0; i < 36; ++i) {
+        if (!finite_value(Pnew[i])) { status[n] = 0; return; }
+        output_p[n * 36 + i] = Pnew[i];
+    }
+    status[n] = 1;
+}
+
+bool cuda_ok(cudaError_t e) { return e == cudaSuccess; }
+
+} // namespace
+
+bool original_cuda_available() noexcept {
+    int count = 0;
+    return cudaGetDeviceCount(&count) == cudaSuccess && count > 0;
+}
+
+bool original_batch_cuda(
+    const std::vector<Track>& input,
+    const std::vector<Measurement>& measurements,
+    const Parameters& parameters,
+    std::vector<Track>& output,
+    double* kernel_ms)
+{
+    if (kernel_ms) *kernel_ms = 0.0;
+    const std::size_t n = input.size();
+    if (n == 0 || measurements.size() != n || !original_cuda_available())
+        return false;
+
+    if (!std::isfinite(parameters.dt) ||
+        !std::isfinite(parameters.acceleration_variance) ||
+        parameters.dt < 0.0 || parameters.acceleration_variance < 0.0)
+        return false;
+
+    std::vector<double> hx(n*6), hp(n*36), hz(n*3);
+    std::vector<int> hv(n), hs(n, 0);
+    std::vector<double> ox(n*6), op(n*36);
+
+    for (std::size_t i=0; i<n; ++i) {
+        for (int j=0; j<6; ++j) hx[i*6+j]=input[i].x[j];
+        for (int j=0; j<36; ++j) hp[i*36+j]=input[i].P[j];
+        for (int j=0; j<3; ++j) hz[i*3+j]=measurements[i].z[j];
+        hv[i]=measurements[i].valid ? 1 : 0;
+    }
+
+    double *dx=nullptr, *dp=nullptr, *dz=nullptr, *dox=nullptr, *dop=nullptr, *dR=nullptr;
+    int *dv=nullptr, *ds=nullptr;
+    cudaEvent_t start=nullptr, stop=nullptr;
+    bool ok = true;
+    const std::size_t bx=n*6*sizeof(double), bp=n*36*sizeof(double);
+    const std::size_t bz=n*3*sizeof(double), bv=n*sizeof(int);
+
+#define ALLOC(ptr, bytes) do { if (ok && !cuda_ok(cudaMalloc(&(ptr),(bytes)))) ok=false; } while(0)
+#define COPY(dst, src, bytes, kind) do { if (ok && !cuda_ok(cudaMemcpy((dst),(src),(bytes),(kind)))) ok=false; } while(0)
+
+    ALLOC(dx,bx); ALLOC(dp,bp); ALLOC(dz,bz); ALLOC(dv,bv);
+    ALLOC(dox,bx); ALLOC(dop,bp); ALLOC(ds,bv); ALLOC(dR,9*sizeof(double));
+
+    COPY(dx,hx.data(),bx,cudaMemcpyHostToDevice);
+    COPY(dp,hp.data(),bp,cudaMemcpyHostToDevice);
+    COPY(dz,hz.data(),bz,cudaMemcpyHostToDevice);
+    COPY(dv,hv.data(),bv,cudaMemcpyHostToDevice);
+    COPY(dR,parameters.R.data(),9*sizeof(double),cudaMemcpyHostToDevice);
+
+    if (ok && (!cuda_ok(cudaEventCreate(&start)) || !cuda_ok(cudaEventCreate(&stop))))
+        ok=false;
+
+    if (ok) {
+        const int threads=128;
+        const int blocks=static_cast<int>((n+threads-1)/threads);
+        if (!cuda_ok(cudaEventRecord(start))) ok=false;
+        if (ok) {
+            original_lkf_kernel<<<blocks,threads>>>(
+                dx,dp,dz,dv,dox,dop,ds,static_cast<int>(n),
+                parameters.dt,parameters.acceleration_variance,dR);
+            if (!cuda_ok(cudaGetLastError())) ok=false;
+        }
+        if (ok && !cuda_ok(cudaEventRecord(stop))) ok=false;
+        if (ok && !cuda_ok(cudaEventSynchronize(stop))) ok=false;
+        if (ok && kernel_ms) {
+            float ms=0.0f;
+            if (!cuda_ok(cudaEventElapsedTime(&ms,start,stop))) ok=false;
+            else *kernel_ms=static_cast<double>(ms);
+        }
+    }
+
+    if (ok) {
+        COPY(ox.data(),dox,bx,cudaMemcpyDeviceToHost);
+        COPY(op.data(),dop,bp,cudaMemcpyDeviceToHost);
+        COPY(hs.data(),ds,bv,cudaMemcpyDeviceToHost);
+    }
+
+    if (start) cudaEventDestroy(start);
+    if (stop) cudaEventDestroy(stop);
+    if (dx) cudaFree(dx); if (dp) cudaFree(dp); if (dz) cudaFree(dz);
+    if (dv) cudaFree(dv); if (dox) cudaFree(dox); if (dop) cudaFree(dop);
+    if (ds) cudaFree(ds); if (dR) cudaFree(dR);
+
+#undef ALLOC
+#undef COPY
+
+    if (!ok) return false;
+    for (int s : hs) if (s != 1) return false;
+
+    std::vector<Track> result(n);
+    for (std::size_t i=0; i<n; ++i) {
+        for (int j=0; j<6; ++j) result[i].x[j]=ox[i*6+j];
+        for (int j=0; j<36; ++j) result[i].P[j]=op[i*36+j];
+    }
+    output.swap(result);
+    return true;
+}
+
+} // namespace lkf
+} // namespace kf
+
+
+========== RELATED HEADER INVENTORY ==========
+E:\LKF--EKF\include\lkf\original\lkf_original.hpp [484 bytes]
+E:\LKF--EKF\include\lkf\original\steps\step_01_state_prediction.hpp [297 bytes]
+E:\LKF--EKF\include\lkf\original\steps\step_02_covariance_prediction.hpp [353 bytes]
+E:\LKF--EKF\include\lkf\original\steps\step_03_innovation_calculation.hpp [390 bytes]
+E:\LKF--EKF\include\lkf\original\steps\step_04_innovation_covariance.hpp [440 bytes]
+E:\LKF--EKF\include\lkf\original\steps\step_05_kalman_gain.hpp [470 bytes]
+E:\LKF--EKF\include\lkf\original\steps\step_06_state_correction.hpp [397 bytes]
+E:\LKF--EKF\include\lkf\original\steps\step_07_joseph_covariance_correction.hpp [448 bytes]
+
+========== BUILD REFERENCES ==========
+benchmarks/lkf/original_lkf_gpu_batch_benchmark.cpp:1:#include "lkf/lkf_original_gpu.hpp"
+include/lkf/original/lkf_original.hpp:5:#include "lkf/original/steps/step_01_state_prediction.hpp"
+include/lkf/original/lkf_original.hpp:6:#include "lkf/original/steps/step_02_covariance_prediction.hpp"
+include/lkf/original/lkf_original.hpp:7:#include "lkf/original/steps/step_03_innovation_calculation.hpp"
+include/lkf/original/lkf_original.hpp:8:#include "lkf/original/steps/step_04_innovation_covariance.hpp"
+include/lkf/original/lkf_original.hpp:9:#include "lkf/original/steps/step_05_kalman_gain.hpp"
+include/lkf/original/lkf_original.hpp:10:#include "lkf/original/steps/step_06_state_correction.hpp"
+include/lkf/original/lkf_original.hpp:11:#include "lkf/original/steps/step_07_joseph_covariance_correction.hpp"
+src/lkf/original/cpu/steps/step_01_state_prediction.cpp:1:#include "lkf/original/steps/step_01_state_prediction.hpp"
+src/lkf/original/cpu/steps/step_02_covariance_prediction.cpp:1:#include "lkf/original/steps/step_02_covariance_prediction.hpp"
+src/lkf/original/cpu/steps/step_03_innovation_calculation.cpp:1:#include "lkf/original/steps/step_03_innovation_calculation.hpp"
+src/lkf/original/cpu/steps/step_04_innovation_covariance.cpp:1:#include "lkf/original/steps/step_04_innovation_covariance.hpp"
+src/lkf/original/cpu/steps/step_05_kalman_gain.cpp:1:#include "lkf/original/steps/step_05_kalman_gain.hpp"
+src/lkf/original/cpu/steps/step_06_state_correction.cpp:1:#include "lkf/original/steps/step_06_state_correction.hpp"
+src/lkf/original/cpu/steps/step_07_joseph_covariance_correction.cpp:1:#include "lkf/original/steps/step_07_joseph_covariance_correction.hpp"
+src/lkf/original/gpu/lkf_original_gpu.cu:1:#include "lkf/lkf_original_gpu.hpp"
+tests/lkf/original/original_lkf_batch_gpu_test.cpp:2:#include "lkf/lkf_original_gpu.hpp"
+tests/lkf/original/original_lkf_gpu_test.cpp:2:#include "lkf/lkf_original_gpu.hpp"
