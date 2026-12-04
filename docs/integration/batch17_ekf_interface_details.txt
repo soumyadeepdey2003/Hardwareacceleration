@@ -1,0 +1,952 @@
+BATCH 17 — ORIGINAL EKF INTERFACE DETAILS
+Date: Fri Dec  4 03:34:50 PM IST 2026
+Project: /home/cvlab/Desktop/Hardwareacceleration
+
+========== GIT STATUS ==========
+AM docs/integration/batch17_ekf_interface_details.txt
+
+========== EKF ORIGINAL HEADERS ==========
+include/ekf/original/ekf_original.hpp
+include/ekf/original/steps/step_01_state_prediction.hpp
+include/ekf/original/steps/step_02_covariance_prediction.hpp
+include/ekf/original/steps/step_03_nonlinear_measurement_prediction.hpp
+include/ekf/original/steps/step_04_measurement_jacobian.hpp
+include/ekf/original/steps/step_05_innovation_calculation.hpp
+include/ekf/original/steps/step_06_innovation_covariance.hpp
+include/ekf/original/steps/step_07_kalman_gain.hpp
+include/ekf/original/steps/step_08_state_correction.hpp
+include/ekf/original/steps/step_09_joseph_covariance_correction.hpp
+include/ekf/original/steps/step_10_new_track_initialization.hpp
+
+========== EKF ORIGINAL CPU SOURCES ==========
+src/ekf/original/cpu/ekf_original_cpu.cpp
+src/ekf/original/cpu/ekf_original_cpu_parallel.cpp
+src/ekf/original/cpu/ekf_original_cpu_sequential.cpp
+src/ekf/original/cpu/steps/step_01_state_prediction.cpp
+src/ekf/original/cpu/steps/step_02_covariance_prediction.cpp
+src/ekf/original/cpu/steps/step_03_nonlinear_measurement_prediction.cpp
+src/ekf/original/cpu/steps/step_04_measurement_jacobian.cpp
+src/ekf/original/cpu/steps/step_05_innovation_calculation.cpp
+src/ekf/original/cpu/steps/step_06_innovation_covariance.cpp
+src/ekf/original/cpu/steps/step_07_kalman_gain.cpp
+src/ekf/original/cpu/steps/step_08_state_correction.cpp
+src/ekf/original/cpu/steps/step_09_joseph_covariance_correction.cpp
+src/ekf/original/cpu/steps/step_10_new_track_initialization.cpp
+
+========== HEADER CONTENTS ==========
+
+----- include/ekf/original/ekf_original.hpp -----
+#pragma once
+
+#include "ekf/ekf_types.hpp"
+
+namespace kf::ekf::original {
+
+using kf::common::EkfState;
+using kf::common::EkfCovariance;
+using kf::common::EkfMeasurement;
+using kf::common::EkfTrack;
+using kf::common::EkfWorkspace;
+using kf::common::EkfInnovation;
+using kf::common::EkfKalmanGain;
+using kf::common::EkfJacobian;
+using kf::common::EkfInnovationCovariance;
+
+// Stage 1
+bool predict_state(
+    const EkfState& previous,
+    double dt,
+    EkfState& predicted
+);
+
+// Stage 2
+bool predict_covariance(
+    const EkfCovariance& previous,
+    double dt,
+    double acceleration_noise_std,
+    EkfCovariance& predicted
+);
+
+// Stage 3
+bool predict_measurement(
+    const EkfState& predicted,
+    EkfWorkspace& workspace
+);
+
+// Stage 4
+bool calculate_measurement_jacobian(
+    const EkfState& predicted,
+    EkfWorkspace& workspace
+);
+
+// Stage 5
+bool calculate_innovation(
+    const EkfMeasurement& measurement,
+    EkfWorkspace& workspace
+);
+
+// Stage 6
+bool calculate_innovation_covariance(
+    const EkfCovariance& predicted,
+    const EkfMeasurement& measurement,
+    EkfWorkspace& workspace
+);
+
+// Stage 7
+bool calculate_kalman_gain(
+    const EkfCovariance& predicted,
+    EkfWorkspace& workspace
+);
+
+// Stage 8
+bool correct_state(
+    const EkfState& predicted,
+    EkfWorkspace& workspace,
+    EkfState& corrected
+);
+
+// Stage 9
+bool correct_covariance(
+    const EkfCovariance& predicted,
+    const EkfMeasurement& measurement,
+    EkfWorkspace& workspace,
+    EkfCovariance& corrected
+);
+
+// Stage 10
+bool initialize_track(
+    const EkfMeasurement& measurement,
+    const EkfCovariance& initial_covariance,
+    EkfTrack& track
+);
+
+bool original_sequential_step(
+    EkfTrack& track,
+    const EkfMeasurement& measurement,
+    double dt,
+    double acceleration_noise_std
+);
+
+} // namespace kf::ekf::original
+
+----- include/ekf/original/steps/step_01_state_prediction.hpp -----
+#pragma once
+#include "ekf/original/ekf_original.hpp"
+
+----- include/ekf/original/steps/step_02_covariance_prediction.hpp -----
+#pragma once
+#include "ekf/original/ekf_original.hpp"
+
+----- include/ekf/original/steps/step_03_nonlinear_measurement_prediction.hpp -----
+#pragma once
+#include "ekf/original/ekf_original.hpp"
+
+----- include/ekf/original/steps/step_04_measurement_jacobian.hpp -----
+#pragma once
+#include "ekf/original/ekf_original.hpp"
+
+----- include/ekf/original/steps/step_05_innovation_calculation.hpp -----
+#pragma once
+#include "ekf/original/ekf_original.hpp"
+
+----- include/ekf/original/steps/step_06_innovation_covariance.hpp -----
+#pragma once
+#include "ekf/original/ekf_original.hpp"
+
+----- include/ekf/original/steps/step_07_kalman_gain.hpp -----
+#pragma once
+#include "ekf/original/ekf_original.hpp"
+
+----- include/ekf/original/steps/step_08_state_correction.hpp -----
+#pragma once
+#include "ekf/original/ekf_original.hpp"
+
+----- include/ekf/original/steps/step_09_joseph_covariance_correction.hpp -----
+#pragma once
+#include "ekf/original/ekf_original.hpp"
+
+----- include/ekf/original/steps/step_10_new_track_initialization.hpp -----
+#pragma once
+#include "ekf/original/ekf_original.hpp"
+
+========== CPU SOURCE CONTENTS ==========
+
+----- src/ekf/original/cpu/ekf_original_cpu.cpp -----
+
+----- src/ekf/original/cpu/ekf_original_cpu_parallel.cpp -----
+
+----- src/ekf/original/cpu/ekf_original_cpu_sequential.cpp -----
+#include "ekf/original/ekf_original.hpp"
+
+namespace kf::ekf::original {
+
+bool original_sequential_step(
+    EkfTrack& track,
+    const EkfMeasurement& measurement,
+    double dt,
+    double acceleration_noise_std)
+{
+    if (!measurement.valid)
+        return false;
+
+    // Work on local copies so a failed stage cannot partially
+    // modify the caller's track.
+    EkfState predicted_state{};
+    EkfCovariance predicted_covariance{};
+    EkfWorkspace workspace{};
+
+    if (!predict_state(track.state, dt, predicted_state))
+        return false;
+
+    if (!predict_covariance(
+            track.covariance,
+            dt,
+            acceleration_noise_std,
+            predicted_covariance))
+        return false;
+
+    if (!predict_measurement(predicted_state, workspace))
+        return false;
+
+    if (!calculate_measurement_jacobian(
+            predicted_state, workspace))
+        return false;
+
+    if (!calculate_innovation(measurement, workspace))
+        return false;
+
+    if (!calculate_innovation_covariance(
+            predicted_covariance, measurement, workspace))
+        return false;
+
+    if (!calculate_kalman_gain(
+            predicted_covariance, workspace))
+        return false;
+
+    EkfState corrected_state{};
+    EkfCovariance corrected_covariance{};
+
+    if (!correct_state(
+            predicted_state, workspace, corrected_state))
+        return false;
+
+    if (!correct_covariance(
+            predicted_covariance,
+            measurement,
+            workspace,
+            corrected_covariance))
+        return false;
+
+    track.state = corrected_state;
+    track.covariance = corrected_covariance;
+    return true;
+}
+
+} // namespace kf::ekf::original
+
+----- src/ekf/original/cpu/steps/step_01_state_prediction.cpp -----
+#include "ekf/original/ekf_original.hpp"
+
+#include <cmath>
+
+namespace kf::ekf::original {
+
+bool predict_state(
+    const EkfState& previous,
+    double dt,
+    EkfState& predicted)
+{
+    if (!std::isfinite(dt) || dt < 0.0)
+        return false;
+
+    for (double v : previous.value)
+        if (!std::isfinite(v))
+            return false;
+
+    EkfState result{};
+
+    result.value[0] = previous.value[0] + dt * previous.value[3];
+    result.value[1] = previous.value[1] + dt * previous.value[4];
+    result.value[2] = previous.value[2] + dt * previous.value[5];
+
+    result.value[3] = previous.value[3];
+    result.value[4] = previous.value[4];
+    result.value[5] = previous.value[5];
+
+    for (double v : result.value)
+        if (!std::isfinite(v))
+            return false;
+
+    predicted = result;
+    return true;
+}
+
+} // namespace kf::ekf::original
+
+----- src/ekf/original/cpu/steps/step_02_covariance_prediction.cpp -----
+#include "ekf/original/ekf_original.hpp"
+
+#include <cmath>
+
+namespace kf::ekf::original {
+
+bool predict_covariance(
+    const EkfCovariance& previous,
+    double dt,
+    double acceleration_noise_std,
+    EkfCovariance& predicted)
+{
+    if (!std::isfinite(dt) ||
+        !std::isfinite(acceleration_noise_std) ||
+        dt < 0.0 ||
+        acceleration_noise_std < 0.0)
+        return false;
+
+    const double dt2 = dt * dt;
+    const double dt3 = dt2 * dt;
+    const double dt4 = dt3 * dt;
+
+    const double sigma2 =
+        acceleration_noise_std * acceleration_noise_std;
+
+    const double qpp = sigma2 * dt4 / 4.0;
+    const double qpv = sigma2 * dt3 / 2.0;
+    const double qvv = sigma2 * dt2;
+
+    EkfCovariance result{};
+
+    // Position covariance A:
+    // A- = A + dt(C + C') + dt²D + qpp I
+
+    for (int a = 0; a < 3; ++a) {
+        for (int b = a; b < 3; ++b) {
+            const int index = a * 3 + b;
+            const int transpose_index = b * 3 + a;
+
+            double value =
+                previous.A[index]
+                + dt * previous.C[index]
+                + dt * previous.C[transpose_index]
+                + dt2 * previous.D[index];
+
+            if (a == b)
+                value += qpp;
+
+            result.A[index] = value;
+            result.A[b * 3 + a] = value;
+        }
+    }
+
+    // Position-velocity covariance:
+    // C- = C + dtD + qpv I
+
+    for (int a = 0; a < 3; ++a) {
+        for (int b = 0; b < 3; ++b) {
+            const int index = a * 3 + b;
+
+            result.C[index] =
+                previous.C[index] +
+                dt * previous.D[index];
+
+            if (a == b)
+                result.C[index] += qpv;
+        }
+    }
+
+    // Velocity covariance:
+    // D- = D + qvv I
+
+    for (int a = 0; a < 3; ++a) {
+        for (int b = a; b < 3; ++b) {
+            const int index = a * 3 + b;
+
+            double value = previous.D[index];
+
+            if (a == b)
+                value += qvv;
+
+            result.D[index] = value;
+            result.D[b * 3 + a] = value;
+        }
+    }
+
+    for (double v : result.A)
+        if (!std::isfinite(v)) return false;
+
+    for (double v : result.C)
+        if (!std::isfinite(v)) return false;
+
+    for (double v : result.D)
+        if (!std::isfinite(v)) return false;
+
+    predicted = result;
+    return true;
+}
+
+} // namespace kf::ekf::original
+
+----- src/ekf/original/cpu/steps/step_03_nonlinear_measurement_prediction.cpp -----
+#include "ekf/original/ekf_original.hpp"
+
+#include <cmath>
+
+namespace kf::ekf::original {
+
+bool predict_measurement(
+    const EkfState& predicted,
+    EkfWorkspace& workspace)
+{
+    const double x = predicted.value[0];
+    const double y = predicted.value[1];
+    const double z = predicted.value[2];
+
+    if (!std::isfinite(x) ||
+        !std::isfinite(y) ||
+        !std::isfinite(z))
+        return false;
+
+    // Reuse horizontal squared distance.
+    const double qxy = x * x + y * y;
+
+    if (!(qxy > 0.0) || !std::isfinite(qxy))
+        return false;
+
+    const double rxy = std::sqrt(qxy);
+    const double range = std::sqrt(qxy + z * z);
+
+    if (!(rxy > 0.0) ||
+        !(range > 0.0) ||
+        !std::isfinite(range))
+        return false;
+
+    const double azimuth = std::atan2(y, x);
+    const double elevation = std::atan2(z, rxy);
+
+    EkfPredictedMeasurement measurement{};
+
+    measurement.value[0] = range;
+    measurement.value[1] = azimuth;
+    measurement.value[2] = elevation;
+
+    workspace.qxy = qxy;
+    workspace.rxy = rxy;
+    workspace.range = range;
+    workspace.predicted_measurement = measurement;
+
+    return true;
+}
+
+} // namespace kf::ekf::original
+
+----- src/ekf/original/cpu/steps/step_04_measurement_jacobian.cpp -----
+#include "ekf/original/ekf_original.hpp"
+
+#include <cmath>
+
+namespace kf::ekf::original {
+
+bool calculate_measurement_jacobian(
+    const EkfState& predicted,
+    EkfWorkspace& workspace)
+{
+    const double x = predicted.value[0];
+    const double y = predicted.value[1];
+    const double z = predicted.value[2];
+
+    const double rxy = workspace.rxy;
+    const double range = workspace.range;
+
+    if (!(rxy > 0.0) ||
+        !(range > 0.0) ||
+        !std::isfinite(rxy) ||
+        !std::isfinite(range))
+        return false;
+
+    // Calculate reciprocal values once and reuse.
+    const double eta_xy = 1.0 / rxy;
+    const double eta_range = 1.0 / range;
+
+    const double eta_xy2 = eta_xy * eta_xy;
+    const double eta_range2 = eta_range * eta_range;
+    const double eta_range2xy = eta_range2 * eta_xy;
+
+    EkfJacobian H{};
+
+    // Range derivatives.
+    H[0] = x * eta_range;
+    H[1] = y * eta_range;
+    H[2] = z * eta_range;
+
+    // Azimuth derivatives.
+    H[6] = (-y) * eta_xy2;
+    H[7] = x * eta_xy2;
+    H[8] = 0.0;
+
+    // Elevation derivatives.
+    H[12] = (-x * z) * eta_range2xy;
+    H[13] = (-y * z) * eta_range2xy;
+    H[14] = rxy * eta_range2;
+
+    // Velocity columns remain zero.
+    for (double value : H)
+        if (!std::isfinite(value))
+            return false;
+
+    workspace.eta_xy = eta_xy;
+    workspace.eta_range = eta_range;
+    workspace.eta_xy2 = eta_xy2;
+    workspace.eta_range2 = eta_range2;
+    workspace.eta_range2xy = eta_range2xy;
+    workspace.H = H;
+
+    return true;
+}
+
+} // namespace kf::ekf::original
+
+----- src/ekf/original/cpu/steps/step_05_innovation_calculation.cpp -----
+#include "ekf/original/ekf_original.hpp"
+#include <cmath>
+
+namespace kf::ekf::original {
+
+bool calculate_innovation(
+    const EkfMeasurement& measurement,
+    EkfWorkspace& workspace)
+{
+    if (!measurement.valid)
+        return false;
+
+    EkfInnovation result{};
+
+    for (int i = 0; i < 3; ++i) {
+        const double measured = measurement.value[i];
+        const double predicted =
+            workspace.predicted_measurement.value[i];
+
+        if (!std::isfinite(measured) ||
+            !std::isfinite(predicted))
+            return false;
+
+        result.value[i] = measured - predicted;
+    }
+
+    constexpr double TWO_PI =
+        6.283185307179586476925286766559;
+
+    result.value[1] = std::remainder(result.value[1], TWO_PI);
+
+    for (double v : result.value)
+        if (!std::isfinite(v))
+            return false;
+
+    workspace.innovation = result;
+    return true;
+}
+
+} // namespace kf::ekf::original
+
+----- src/ekf/original/cpu/steps/step_06_innovation_covariance.cpp -----
+#include "ekf/original/ekf_original.hpp"
+#include <cmath>
+
+namespace kf::ekf::original {
+
+bool calculate_innovation_covariance(
+    const EkfCovariance& predicted,
+    const EkfMeasurement& measurement,
+    EkfWorkspace& workspace)
+{
+    if (!measurement.valid)
+        return false;
+
+    EkfInnovationCovariance result{};
+
+    // H is 3x6. Its velocity columns are zero.
+    // Thus H P H' depends only on the position block A.
+    for (int r = 0; r < 3; ++r) {
+        for (int c = 0; c < 3; ++c) {
+            double value = measurement.R[r * 3 + c];
+
+            for (int i = 0; i < 3; ++i) {
+                for (int j = 0; j < 3; ++j) {
+                    value +=
+                        workspace.H[r * 6 + i] *
+                        predicted.A[i * 3 + j] *
+                        workspace.H[c * 6 + j];
+                }
+            }
+
+            if (!std::isfinite(value))
+                return false;
+
+            result.S[r * 3 + c] = value;
+        }
+    }
+
+    // Enforce symmetry against floating-point round-off.
+    for (int r = 0; r < 3; ++r) {
+        for (int c = r + 1; c < 3; ++c) {
+            const double v = 0.5 *
+                (result.S[r * 3 + c] + result.S[c * 3 + r]);
+
+            result.S[r * 3 + c] = v;
+            result.S[c * 3 + r] = v;
+        }
+    }
+
+    workspace.innovation_covariance = result;
+    return true;
+}
+
+} // namespace kf::ekf::original
+
+----- src/ekf/original/cpu/steps/step_07_kalman_gain.cpp -----
+#include "ekf/original/ekf_original.hpp"
+#include <algorithm>
+#include <cmath>
+
+namespace kf::ekf::original {
+
+bool calculate_kalman_gain(
+    const EkfCovariance& predicted,
+    EkfWorkspace& workspace)
+{
+    // Pivoted Gauss-Jordan inverse of S (3x3).
+    double aug[3][6]{};
+
+    for (int r = 0; r < 3; ++r) {
+        for (int c = 0; c < 3; ++c)
+            aug[r][c] = workspace.innovation_covariance.S[r * 3 + c];
+        aug[r][r + 3] = 1.0;
+    }
+
+    for (int p = 0; p < 3; ++p) {
+        int pivot_row = p;
+        double largest = std::abs(aug[p][p]);
+
+        for (int r = p + 1; r < 3; ++r) {
+            const double candidate = std::abs(aug[r][p]);
+            if (candidate > largest) {
+                largest = candidate;
+                pivot_row = r;
+            }
+        }
+
+        if (!std::isfinite(largest) || largest <= 1.0e-14)
+            return false;
+
+        if (pivot_row != p) {
+            for (int c = 0; c < 6; ++c)
+                std::swap(aug[p][c], aug[pivot_row][c]);
+        }
+
+        const double divisor = aug[p][p];
+        for (int c = 0; c < 6; ++c)
+            aug[p][c] /= divisor;
+
+        for (int r = 0; r < 3; ++r) {
+            if (r == p)
+                continue;
+
+            const double factor = aug[r][p];
+            for (int c = 0; c < 6; ++c)
+                aug[r][c] -= factor * aug[p][c];
+        }
+    }
+
+    double invS[9]{};
+    for (int r = 0; r < 3; ++r) {
+        for (int c = 0; c < 3; ++c) {
+            invS[r * 3 + c] = aug[r][c + 3];
+            if (!std::isfinite(invS[r * 3 + c]))
+                return false;
+        }
+    }
+
+    // P H': P = [A C; C' D], H = [Hpos 0].
+    double pht[18]{};
+
+    for (int i = 0; i < 6; ++i) {
+        for (int m = 0; m < 3; ++m) {
+            double sum = 0.0;
+
+            for (int j = 0; j < 3; ++j) {
+                double p_ij;
+
+                if (i < 3) {
+                    p_ij = predicted.A[i * 3 + j];
+                } else {
+                    // Lower-left block of P is C transpose.
+                    p_ij = predicted.C[j * 3 + (i - 3)];
+                }
+
+                sum += p_ij * workspace.H[m * 6 + j];
+            }
+
+            pht[i * 3 + m] = sum;
+        }
+    }
+
+    EkfKalmanGain result{};
+
+    // K = (P H') S^-1.
+    for (int i = 0; i < 6; ++i) {
+        for (int j = 0; j < 3; ++j) {
+            double sum = 0.0;
+
+            for (int k = 0; k < 3; ++k)
+                sum += pht[i * 3 + k] * invS[k * 3 + j];
+
+            if (!std::isfinite(sum))
+                return false;
+
+            result.K[i * 3 + j] = sum;
+        }
+    }
+
+    workspace.gain = result;
+    return true;
+}
+
+} // namespace kf::ekf::original
+
+----- src/ekf/original/cpu/steps/step_08_state_correction.cpp -----
+#include "ekf/original/ekf_original.hpp"
+#include <cmath>
+
+namespace kf::ekf::original {
+
+bool correct_state(
+    const EkfState& predicted,
+    EkfWorkspace& workspace,
+    EkfState& corrected)
+{
+    EkfState result = predicted;
+
+    for (int i = 0; i < 6; ++i) {
+        double correction = 0.0;
+
+        for (int j = 0; j < 3; ++j) {
+            correction +=
+                workspace.gain.K[i * 3 + j] *
+                workspace.innovation.value[j];
+        }
+
+        result.value[i] += correction;
+
+        if (!std::isfinite(result.value[i]))
+            return false;
+    }
+
+    corrected = result;
+    return true;
+}
+
+} // namespace kf::ekf::original
+
+----- src/ekf/original/cpu/steps/step_09_joseph_covariance_correction.cpp -----
+#include "ekf/original/ekf_original.hpp"
+#include <cmath>
+
+namespace kf::ekf::original {
+
+bool correct_covariance(
+    const EkfCovariance& predicted,
+    const EkfMeasurement& measurement,
+    EkfWorkspace& workspace,
+    EkfCovariance& corrected)
+{
+    if (!measurement.valid)
+        return false;
+
+    double P[36]{};
+    double KH[36]{};
+    double M[36]{};
+    double MP[36]{};
+    double joseph_left[36]{};
+    double KR[18]{};
+    double joseph_noise[36]{};
+    double result[36]{};
+
+    // Expand the block covariance into a full 6x6 matrix.
+    for (int r = 0; r < 6; ++r) {
+        for (int c = 0; c < 6; ++c) {
+            if (r < 3 && c < 3)
+                P[r * 6 + c] = predicted.A[r * 3 + c];
+            else if (r < 3 && c >= 3)
+                P[r * 6 + c] = predicted.C[r * 3 + (c - 3)];
+            else if (r >= 3 && c < 3)
+                P[r * 6 + c] = predicted.C[c * 3 + (r - 3)];
+            else
+                P[r * 6 + c] = predicted.D[(r - 3) * 3 + (c - 3)];
+        }
+    }
+
+    // M = I - K H.
+    for (int r = 0; r < 6; ++r) {
+        for (int c = 0; c < 6; ++c) {
+            double value = (r == c) ? 1.0 : 0.0;
+
+            for (int k = 0; k < 3; ++k)
+                value -= workspace.gain.K[r * 3 + k] *
+                         workspace.H[k * 6 + c];
+
+            M[r * 6 + c] = value;
+        }
+    }
+
+    // First Joseph term: M P M'.
+    for (int r = 0; r < 6; ++r) {
+        for (int c = 0; c < 6; ++c) {
+            double value = 0.0;
+
+            for (int k = 0; k < 6; ++k)
+                value += M[r * 6 + k] * P[k * 6 + c];
+
+            MP[r * 6 + c] = value;
+        }
+    }
+
+    for (int r = 0; r < 6; ++r) {
+        for (int c = 0; c < 6; ++c) {
+            double value = 0.0;
+
+            for (int k = 0; k < 6; ++k)
+                value += MP[r * 6 + k] * M[c * 6 + k];
+
+            joseph_left[r * 6 + c] = value;
+        }
+    }
+
+    // Second Joseph term: K R K'.
+    for (int r = 0; r < 6; ++r) {
+        for (int c = 0; c < 3; ++c) {
+            double value = 0.0;
+
+            for (int k = 0; k < 3; ++k)
+                value += workspace.gain.K[r * 3 + k] *
+                         measurement.R[k * 3 + c];
+
+            KR[r * 3 + c] = value;
+        }
+    }
+
+    for (int r = 0; r < 6; ++r) {
+        for (int c = 0; c < 6; ++c) {
+            double value = 0.0;
+
+            for (int k = 0; k < 3; ++k)
+                value += KR[r * 3 + k] *
+                         workspace.gain.K[c * 3 + k];
+
+            joseph_noise[r * 6 + c] = value;
+            result[r * 6 + c] =
+                joseph_left[r * 6 + c] + value;
+        }
+    }
+
+    // Compress the full matrix back into A, C, D.
+    EkfCovariance output{};
+
+    for (int r = 0; r < 3; ++r) {
+        for (int c = r; c < 3; ++c) {
+            const double a = 0.5 *
+                (result[r * 6 + c] + result[c * 6 + r]);
+
+            const double d = 0.5 *
+                (result[(r + 3) * 6 + (c + 3)] +
+                 result[(c + 3) * 6 + (r + 3)]);
+
+            output.A[r * 3 + c] = a;
+            output.A[c * 3 + r] = a;
+
+            output.D[r * 3 + c] = d;
+            output.D[c * 3 + r] = d;
+        }
+
+        for (int c = 0; c < 3; ++c)
+            output.C[r * 3 + c] = result[r * 6 + (c + 3)];
+    }
+
+    for (double v : output.A)
+        if (!std::isfinite(v)) return false;
+    for (double v : output.C)
+        if (!std::isfinite(v)) return false;
+    for (double v : output.D)
+        if (!std::isfinite(v)) return false;
+
+    corrected = output;
+    return true;
+}
+
+} // namespace kf::ekf::original
+
+----- src/ekf/original/cpu/steps/step_10_new_track_initialization.cpp -----
+#include "ekf/original/ekf_original.hpp"
+#include <cmath>
+
+namespace kf::ekf::original {
+
+bool initialize_track(
+    const EkfMeasurement& measurement,
+    const EkfCovariance& initial_covariance,
+    EkfTrack& track)
+{
+    if (!measurement.valid)
+        return false;
+
+    const double range = measurement.value[0];
+    const double azimuth = measurement.value[1];
+    const double elevation = measurement.value[2];
+
+    if (!std::isfinite(range) ||
+        !std::isfinite(azimuth) ||
+        !std::isfinite(elevation) ||
+        range <= 0.0)
+        return false;
+
+    const double cos_elevation = std::cos(elevation);
+
+    EkfTrack result{};
+    result.state.value[0] =
+        range * cos_elevation * std::cos(azimuth);
+    result.state.value[1] =
+        range * cos_elevation * std::sin(azimuth);
+    result.state.value[2] =
+        range * std::sin(elevation);
+
+    // Initial velocity is zero.
+    result.state.value[3] = 0.0;
+    result.state.value[4] = 0.0;
+    result.state.value[5] = 0.0;
+
+    for (double v : result.state.value)
+        if (!std::isfinite(v))
+            return false;
+
+    result.covariance = initial_covariance;
+
+    track = result;
+    return true;
+}
+
+} // namespace kf::ekf::original
+
+========== CMAKE TEST CONFIGURATION ==========
+3:project(LKF_EKF_Research
+5:    DESCRIPTION "Modular LKF and EKF CPU-GPU heterogeneous tracking research"
+139:# EKF CPU implementations
+145:    file(GLOB_RECURSE EKF_CPU_SOURCES CONFIGURE_DEPENDS
+149:    if(EKF_CPU_SOURCES)
+152:        add_library(${TARGET_NAME} STATIC ${EKF_CPU_SOURCES})
+218:        file(GLOB_RECURSE EKF_GPU_SOURCES CONFIGURE_DEPENDS
+222:        if(EKF_GPU_SOURCES)
+223:            add_library("ekf_${VARIANT}_gpu" STATIC ${EKF_GPU_SOURCES})
+269:    enable_testing()
+278:message(STATUS "LKF-EKF Research Project Configuration")
+
+========== EXISTING EKF TESTS ==========
+tests/ekf/original/test_ekf_original.cpp
+tests/ekf/upgraded/test_ekf_equivalence.cpp
+tests/ekf/upgraded/test_ekf_upgraded.cpp
