@@ -56,6 +56,7 @@ bool calculate_innovation_covariance(
 
 // Stage 7
 bool calculate_kalman_gain(
+    const EkfCovariance& predicted,
     EkfWorkspace& workspace
 );
 
