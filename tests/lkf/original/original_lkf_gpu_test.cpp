@@ -67,6 +67,8 @@ int main() {
     // Singular innovation covariance must fail without changing output.
     Parameters bad=par;
     bad.R.fill(0.0);
+    bad.dt = 0.0;
+    bad.acceleration_variance = 0.0;
     std::vector<Track> singular(1);
     std::vector<Measurement> sm(1);
     singular[0].P.fill(0.0);

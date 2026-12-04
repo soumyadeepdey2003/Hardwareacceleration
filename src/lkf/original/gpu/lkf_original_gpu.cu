@@ -1,4 +1,5 @@
 #include "lkf/lkf_original_gpu.hpp"
+#include "lkf/original/gpu/lkf_original_gpu_stages.cuh"
 
 #include <cuda_runtime.h>
 #include <algorithm>
@@ -30,161 +31,105 @@ __global__ void original_lkf_kernel(
     const int n = blockIdx.x * blockDim.x + threadIdx.x;
     if (n >= count) return;
 
-    double x[6], P[36], F[36], FP[36], Pp[36];
-    double xp[6], S[9], invS[9], K[18];
-    double A[36], AP[36], Pnew[36];
+    gpu_detail::OriginalLkfGpuWorkspace workspace{};
+
+    workspace.dt = dt;
+    workspace.acceleration_variance = q;
+    workspace.measurement_valid = input_valid[n];
 
     for (int i = 0; i < 6; ++i) {
-        x[i] = input_x[n * 6 + i];
-        if (!finite_value(x[i])) { status[n] = 0; return; }
+        workspace.input_x[i] = input_x[n * 6 + i];
     }
+
     for (int i = 0; i < 36; ++i) {
-        P[i] = input_p[n * 36 + i];
-        if (!finite_value(P[i])) { status[n] = 0; return; }
+        workspace.input_P[i] = input_p[n * 36 + i];
     }
-
-    if (!finite_value(dt) || !finite_value(q) || dt < 0.0 || q < 0.0) {
-        status[n] = 0; return;
-    }
-    for (int i = 0; i < 9; ++i) {
-        if (!finite_value(R[i])) { status[n] = 0; return; }
-    }
-
-    // Constant-velocity transition matrix.
-    for (int i = 0; i < 36; ++i) F[i] = 0.0;
-    for (int i = 0; i < 6; ++i) F[i * 6 + i] = 1.0;
-    for (int i = 0; i < 3; ++i) F[i * 6 + i + 3] = dt;
-
-    // x^- = F x.
-    for (int i = 0; i < 3; ++i) xp[i] = x[i] + dt * x[i + 3];
-    for (int i = 3; i < 6; ++i) xp[i] = x[i];
-
-    // P^- = F P F^T.
-    for (int i = 0; i < 6; ++i) {
-        for (int j = 0; j < 6; ++j) {
-            double sum = 0.0;
-            for (int k = 0; k < 6; ++k)
-                sum += F[i * 6 + k] * P[k * 6 + j];
-            FP[i * 6 + j] = sum;
-        }
-    }
-    for (int i = 0; i < 6; ++i) {
-        for (int j = 0; j < 6; ++j) {
-            double sum = 0.0;
-            for (int k = 0; k < 6; ++k)
-                sum += FP[i * 6 + k] * F[j * 6 + k];
-            Pp[i * 6 + j] = sum;
-        }
-    }
-
-    const double dt2 = dt * dt;
-    const double dt3 = dt2 * dt;
-    const double dt4 = dt2 * dt2;
-    const double qpp = q * dt4 / 4.0;
-    const double qpv = q * dt3 / 2.0;
-    const double qvv = q * dt2;
 
     for (int i = 0; i < 3; ++i) {
-        Pp[i * 6 + i] += qpp;
-        Pp[i * 6 + i + 3] += qpv;
-        Pp[(i + 3) * 6 + i] += qpv;
-        Pp[(i + 3) * 6 + i + 3] += qvv;
+        workspace.measurement_z[i] = input_z[n * 3 + i];
     }
 
-    // Missing observation: prediction-only update.
-    if (input_valid[n] == 0) {
-        for (int i = 0; i < 6; ++i) output_x[n * 6 + i] = xp[i];
-        for (int i = 0; i < 36; ++i) output_p[n * 36 + i] = Pp[i];
-        for (int i = 0; i < 6; ++i)
-            if (!finite_value(xp[i])) { status[n] = 0; return; }
-        for (int i = 0; i < 36; ++i)
-            if (!finite_value(Pp[i])) { status[n] = 0; return; }
+    for (int i = 0; i < 9; ++i) {
+        workspace.measurement_R[i] = R[i];
+
+        if (!gpu_detail::gpu_finite(R[i])) {
+            status[n] = 0;
+            return;
+        }
+    }
+
+    // Stage 1: State prediction.
+    if (!gpu_detail::original_lkf_gpu_stage_01_state_prediction(
+            &workspace)) {
+        status[n] = 0;
+        return;
+    }
+
+    // Stage 2: Covariance prediction.
+    if (!gpu_detail::original_lkf_gpu_stage_02_covariance_prediction(
+            &workspace)) {
+        status[n] = 0;
+        return;
+    }
+
+    // Missing measurement: prediction-only update.
+    if (workspace.measurement_valid == 0) {
+        for (int i = 0; i < 6; ++i) {
+            output_x[n * 6 + i] = workspace.predicted_x[i];
+        }
+
+        for (int i = 0; i < 36; ++i) {
+            output_p[n * 36 + i] = workspace.predicted_P[i];
+        }
+
         status[n] = 1;
         return;
     }
 
-    // S = H P^- H^T + R, with H = [I3 0].
-    for (int i = 0; i < 3; ++i)
-        for (int j = 0; j < 3; ++j)
-            S[i * 3 + j] = Pp[i * 6 + j] + R[i * 3 + j];
+    // Stage 3: Innovation calculation.
+    if (!gpu_detail::original_lkf_gpu_stage_03_innovation_calculation(
+            &workspace)) {
+        status[n] = 0;
+        return;
+    }
 
-    const double a=S[0], b=S[1], c=S[2];
-    const double d=S[3], e=S[4], f=S[5];
-    const double g=S[6], h=S[7], t=S[8];
+    // Stage 4: Innovation covariance.
+    if (!gpu_detail::original_lkf_gpu_stage_04_innovation_covariance(
+            &workspace)) {
+        status[n] = 0;
+        return;
+    }
 
-    const double det =
-        a*(e*t-f*h) - b*(d*t-f*g) + c*(d*h-e*g);
+    // Stage 5: Conventional Kalman gain.
+    if (!gpu_detail::original_lkf_gpu_stage_05_kalman_gain(
+            &workspace)) {
+        status[n] = 0;
+        return;
+    }
 
-    if (!finite_value(det) || det == 0.0) { status[n] = 0; return; }
+    // Stage 6: State correction.
+    if (!gpu_detail::original_lkf_gpu_stage_06_state_correction(
+            &workspace)) {
+        status[n] = 0;
+        return;
+    }
 
-    const double r = 1.0 / det;
-    invS[0]=(e*t-f*h)*r; invS[1]=(c*h-b*t)*r; invS[2]=(b*f-c*e)*r;
-    invS[3]=(f*g-d*t)*r; invS[4]=(a*t-c*g)*r; invS[5]=(c*d-a*f)*r;
-    invS[6]=(d*h-e*g)*r; invS[7]=(b*g-a*h)*r; invS[8]=(a*e-b*d)*r;
+    // Stage 7: Joseph covariance correction.
+    if (!gpu_detail::original_lkf_gpu_stage_07_joseph_covariance_correction(
+            &workspace)) {
+        status[n] = 0;
+        return;
+    }
 
-    // K = P^- H^T S^-1.
+    // Commit this track's output only after all stages succeed.
     for (int i = 0; i < 6; ++i) {
-        for (int j = 0; j < 3; ++j) {
-            double sum = 0.0;
-            for (int k = 0; k < 3; ++k)
-                sum += Pp[i * 6 + k] * invS[k * 3 + j];
-            K[i * 3 + j] = sum;
-        }
+        output_x[n * 6 + i] = workspace.corrected_x[i];
     }
 
-    double innovation[3];
-    for (int i = 0; i < 3; ++i) {
-        const double z = input_z[n * 3 + i];
-        if (!finite_value(z)) { status[n] = 0; return; }
-        innovation[i] = z - xp[i];
-    }
-
-    double xc[6];
-    for (int i = 0; i < 6; ++i) {
-        double sum = 0.0;
-        for (int j = 0; j < 3; ++j) sum += K[i * 3 + j] * innovation[j];
-        xc[i] = xp[i] + sum;
-    }
-
-    // Joseph form: P = (I-KH)P^-(I-KH)^T + K R K^T.
-    for (int i = 0; i < 6; ++i) {
-        for (int j = 0; j < 6; ++j) {
-            const double kh = (j < 3) ? K[i * 3 + j] : 0.0;
-            A[i * 6 + j] = (i == j ? 1.0 : 0.0) - kh;
-        }
-    }
-
-    for (int i = 0; i < 6; ++i)
-        for (int j = 0; j < 6; ++j) {
-            double sum = 0.0;
-            for (int k = 0; k < 6; ++k) sum += A[i * 6 + k] * Pp[k * 6 + j];
-            AP[i * 6 + j] = sum;
-        }
-
-    for (int i = 0; i < 6; ++i)
-        for (int j = 0; j < 6; ++j) {
-            double sum = 0.0;
-            for (int k = 0; k < 6; ++k) sum += AP[i * 6 + k] * A[j * 6 + k];
-            Pnew[i * 6 + j] = sum;
-        }
-
-    for (int i = 0; i < 6; ++i)
-        for (int j = 0; j < 6; ++j) {
-            double sum = 0.0;
-            for (int k = 0; k < 3; ++k)
-                for (int m = 0; m < 3; ++m)
-                    sum += K[i * 3 + k] * R[k * 3 + m] * K[j * 3 + m];
-            Pnew[i * 6 + j] += sum;
-        }
-
-    for (int i = 0; i < 6; ++i) {
-        if (!finite_value(xc[i])) { status[n] = 0; return; }
-        output_x[n * 6 + i] = xc[i];
-    }
     for (int i = 0; i < 36; ++i) {
-        if (!finite_value(Pnew[i])) { status[n] = 0; return; }
-        output_p[n * 36 + i] = Pnew[i];
+        output_p[n * 36 + i] = workspace.corrected_P[i];
     }
+
     status[n] = 1;
 }
 
