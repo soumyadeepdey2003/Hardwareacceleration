@@ -1,42 +1,46 @@
-#ifndef KF_LKF_TYPES_HPP
-#define KF_LKF_TYPES_HPP
+#pragma once
 
 #include <array>
 #include <cstddef>
 
-namespace kf {
-namespace lkf {
+namespace kf::lkf {
 
-constexpr std::size_t STATE_DIM = 6;
-constexpr std::size_t MEAS_DIM  = 3;
+inline constexpr std::size_t STATE_DIM = 6;
+inline constexpr std::size_t MEASUREMENT_DIM = 3;
 
-using StateVector = std::array<double, STATE_DIM>;
-using Covariance  = std::array<double, STATE_DIM * STATE_DIM>;
-using MeasurementVector = std::array<double, MEAS_DIM>;
-using MeasurementCovariance = std::array<double, MEAS_DIM * MEAS_DIM>;
+using Vector3 = std::array<double, 3>;
+using Vector6 = std::array<double, 6>;
+using Matrix3 = std::array<double, 9>;
 
-struct Track {
-    StateVector x{};
-    Covariance P{};
+struct State {
+    // [x, y, z, vx, vy, vz]
+    Vector6 value{};
+};
+
+struct Covariance {
+    // P = [ A  C  ]
+    //     [ C' D  ]
+    //
+    // A and D are symmetric 3x3 matrices.
+    // C is a general 3x3 matrix.
+
+    Matrix3 A{};
+    Matrix3 C{};
+    Matrix3 D{};
 };
 
 struct Measurement {
-    bool valid = true;
-    MeasurementVector z{};
+    Vector3 position{};
+    Matrix3 R{};
 };
 
-struct Parameters {
-    double dt = 0.1;
-    double acceleration_variance = 1.0;
-
-    MeasurementCovariance R{
-        1.0, 0.0, 0.0,
-        0.0, 1.0, 0.0,
-        0.0, 0.0, 1.0
-    };
+struct Innovation {
+    Vector3 value{};
 };
 
-} // namespace lkf
-} // namespace kf
+struct FilterParameters {
+    double dt = 0.0;
+    double acceleration_noise_std = 0.0;
+};
 
-#endif
+} // namespace kf::lkf
