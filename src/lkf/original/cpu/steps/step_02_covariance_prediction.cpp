@@ -61,7 +61,7 @@ Matrix6 multiply6(const Matrix6& a, const Matrix6& b)
 void predict_covariance(
     const LkfCovariance& previous,
     double dt,
-    double acceleration_noise_std,
+    double acceleration_variance,
     LkfCovariance& predicted)
 {
     const Matrix6 p = expand_covariance(previous);
@@ -84,8 +84,7 @@ void predict_covariance(
 
     Matrix6 result = multiply6(multiply6(f, p), ft);
 
-    const double noise_variance =
-        acceleration_noise_std * acceleration_noise_std;
+    const double noise_variance = acceleration_variance;
 
     const double dt2 = dt * dt;
     const double dt3 = dt2 * dt;

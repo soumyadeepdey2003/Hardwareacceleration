@@ -11,7 +11,7 @@ using kf::common::LkfCovariance;
 void predict_covariance(
     const LkfCovariance& previous,
     double dt,
-    double acceleration_noise_std,
+    double acceleration_variance,
     LkfCovariance& predicted
 );
 

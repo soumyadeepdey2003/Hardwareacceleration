@@ -1,4 +1,4 @@
-﻿cmake_minimum_required(VERSION 3.24)
+cmake_minimum_required(VERSION 3.24)
 
 project(LKF_EKF_Research
     VERSION 1.0.0
@@ -111,6 +111,10 @@ foreach(VARIANT IN ITEMS original upgraded)
         "${PROJECT_SOURCE_DIR}/src/lkf/${VARIANT}/cpu/*.cpp"
     )
 
+    # KF_LKF_ORIGINAL_CANONICAL_STEP_SOURCES
+    # Numbered step_*.cpp files are the canonical stage implementations.
+    list(FILTER LKF_CPU_SOURCES EXCLUDE REGEX
+        "(^|.*/)src/lkf/original/cpu/steps/(state_prediction|covariance_prediction|innovation|innovation_covariance|kalman_gain|state_correction|joseph_covariance_correction)\\.cpp$")
     if(LKF_CPU_SOURCES)
         set(TARGET_NAME "lkf_${VARIANT}_cpu")
 
