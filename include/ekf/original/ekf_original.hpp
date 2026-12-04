@@ -89,4 +89,23 @@ bool original_sequential_step(
     double acceleration_noise_std
 );
 
+
+// Single-track CPU interface.
+bool original_cpu_step(
+    EkfTrack& track,
+    const EkfMeasurement& measurement,
+    double dt,
+    double acceleration_noise_std
+);
+
+// Transactional multi-track parallel CPU interface.
+bool original_parallel_step(
+    const EkfTrack* input_tracks,
+    const EkfMeasurement* measurements,
+    std::size_t count,
+    double dt,
+    double acceleration_noise_std,
+    EkfTrack* output_tracks
+);
+
 } // namespace kf::ekf::original
