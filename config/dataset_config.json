@@ -1,0 +1,12 @@
+﻿{
+    "version": 1,
+    "dataset_root": "datasets",
+    "datasets": {
+        "MOT17": "MOT17",
+        "MOT20": "MOT20",
+        "KITTI_Tracking": "KITTI_Tracking",
+        "DanceTrack": "DanceTrack",
+        "3D_ZeF20": "3D_ZeF20",
+        "synthetic": "synthetic"
+    }
+}

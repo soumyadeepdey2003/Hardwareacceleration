@@ -1,0 +1,21 @@
+﻿{
+    "version": 1,
+    "cpu": {
+        "enabled": true,
+        "openmp": true
+    },
+    "gpu": {
+        "enabled": true,
+        "cuda": true
+    },
+    "execution_modes": [
+        "CPU_ONLY",
+        "GPU_ONLY",
+        "CPU_GPU_HETEROGENEOUS"
+    ],
+    "adaptive_selection": {
+        "enabled": true,
+        "calibrate_per_device": true,
+        "include_transfer_overhead": true
+    }
+}

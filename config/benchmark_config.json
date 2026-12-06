@@ -1,0 +1,10 @@
+﻿{
+    "version": 1,
+    "repetitions": 100,
+    "warmup_iterations": 10,
+    "measure_cpu": true,
+    "measure_gpu": true,
+    "measure_transfer_overhead": true,
+    "measure_end_to_end": true,
+    "output_directory": "results"
+}

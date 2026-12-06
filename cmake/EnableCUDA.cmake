@@ -1,0 +1,23 @@
+﻿function(lkf_ekf_configure_cuda)
+    if(NOT LKF_EKF_ENABLE_CUDA)
+        message(STATUS "CUDA disabled by user.")
+        return()
+    endif()
+
+    include(CheckLanguage)
+    check_language(CUDA)
+
+    if(CMAKE_CUDA_COMPILER)
+        enable_language(CUDA)
+        find_package(CUDAToolkit QUIET)
+
+        if(CUDAToolkit_FOUND)
+            message(STATUS "CUDA compiler: ${CMAKE_CUDA_COMPILER}")
+            message(STATUS "CUDA toolkit version: ${CUDAToolkit_VERSION}")
+        else()
+            message(WARNING "CUDA compiler exists, but CUDAToolkit was not found.")
+        endif()
+    else()
+        message(WARNING "CUDA compiler not found. CPU configuration remains available.")
+    endif()
+endfunction()
