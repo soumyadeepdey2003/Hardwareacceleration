@@ -3,3 +3,15 @@ datasets/MOT17/MOT17/
 datasets/MOT20/MOT20/
 *.o
 build/lkf_upgraded_cpu/
+# Generated build artifacts
+**/build/
+*.obj
+*.exe
+*.lib
+*.dll
+*.pdb
+*.ilk
+*.tlog/
+CMakeCache.txt
+CMakeFiles/
+Testing/
