@@ -1,24 +1,6 @@
-#include "lkf/upgraded/steps/step_03_innovation_calculation.hpp"
-
+﻿#include "lkf/upgraded/steps/step_03_innovation_calculation.hpp"
 namespace kf::lkf::upgraded {
-
-void calculate_innovation(
-    const LkfState& predicted,
-    const LkfMeasurement& measurement,
-    LkfInnovation& innovation)
-{
-    LkfInnovation result{};
-
-    result.value[0] =
-        measurement.position[0] + (-predicted.value[0]);
-
-    result.value[1] =
-        measurement.position[1] + (-predicted.value[1]);
-
-    result.value[2] =
-        measurement.position[2] + (-predicted.value[2]);
-
-    innovation = result;
+void calculate_innovation(const State& x, const Measurement& z, Innovation& y) {
+    for(int i=0;i<3;++i) y.value[i]=z.position[i]-x.value[i];
 }
-
 }

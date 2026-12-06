@@ -1,14 +1,5 @@
-#pragma once
-#include "common/lkf_types.hpp"
-
+﻿#pragma once
+#include "../lkf_upgraded_types.hpp"
 namespace kf::lkf::upgraded {
-using kf::common::LkfState;
-
-// Scalar constant-velocity prediction.
-// x(-) = x(+) + dt * v(+).
-void predict_state(
-    const LkfState& previous,
-    double dt,
-    LkfState& predicted
-);
+void predict_state(const State&, double, State&);
 }
