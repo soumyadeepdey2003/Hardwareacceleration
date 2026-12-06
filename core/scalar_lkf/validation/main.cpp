@@ -1,49 +1,70 @@
 #include "test_support.hpp"
 
+#include <exception>
+#include <iostream>
+#include <utility>
+#include <vector>
 
-bool test_zero_velocity();
-bool test_negative_dt();
-bool test_zero_dt();
-bool test_nonfinite_state();
-bool test_nonfinite_covariance();
-bool test_measurement_validity();
-bool test_finite_output();
-bool test_state_transition();
-bool test_covariance_finite();
-bool test_prediction_determinism();
-bool test_invalid_acceleration_variance();
+bool test_prediction();
+bool test_covariance_prediction();
+bool test_covariance_symmetry();
+bool test_measurement_correction();
+bool test_prediction_only();
+bool test_randomized_equivalence();
+bool test_invalid_dt();
+bool test_invalid_measurement_variance();
+bool test_singular_innovation();
+bool test_failure_preserves_output();
+
 int main() {
-    struct Test { const char* name; bool (*run)(); };
-    const Test tests[] = {
-        {"State prediction",test_prediction},
-        {"Covariance prediction",test_covariance_prediction},
-        {"Covariance symmetry",test_covariance_symmetry},
-        {"Measurement correction",test_measurement_correction},
-        {"Prediction-only update",test_prediction_only},
-        {"Randomized equivalence (500 cases)",test_randomized_equivalence},
-        {"Invalid dt rejection",test_invalid_dt},
-        {"Invalid measurement variance",test_invalid_measurement_variance},
-        {"Singular innovation rejection",test_singular_innovation},
-        {"Output preservation",test_failure_preserves_output}
-    
-        {"Zero velocity", test_zero_velocity},
-        {"Negative dt rejection", test_negative_dt},
-        {"Zero dt rejection", test_zero_dt},
-        {"Non-finite state rejection", test_nonfinite_state},
-        {"Non-finite covariance rejection", test_nonfinite_covariance},
-        {"Measurement validity handling", test_measurement_validity},
-        {"Finite output", test_finite_output},
-        {"State transition", test_state_transition},
-        {"Finite covariance", test_covariance_finite},
-        {"Prediction determinism", test_prediction_determinism},
-        {"Invalid acceleration variance", test_invalid_acceleration_variance},};
+    using Test = std::pair<const char*, bool (*)()>;
 
-    int failed=0;
-    for(const auto& test:tests) {
-        const bool ok=test.run();
-        std::cout<<(ok?"[PASS] ":"[FAIL] ")<<test.name<<"\n";
-        if(!ok) ++failed;
+    const std::vector<Test> tests = {
+        {"Prediction", test_prediction},
+        {"Covariance prediction", test_covariance_prediction},
+        {"Covariance symmetry", test_covariance_symmetry},
+        {"Measurement correction", test_measurement_correction},
+        {"Prediction only", test_prediction_only},
+        {"Randomized equivalence", test_randomized_equivalence},
+        {"Invalid dt", test_invalid_dt},
+        {"Invalid measurement variance", test_invalid_measurement_variance},
+        {"Singular innovation", test_singular_innovation},
+        {"Failure preserves output", test_failure_preserves_output}
+    };
+
+    int failed = 0;
+
+    for (const auto& test : tests) {
+        bool passed = false;
+
+        try {
+            passed = test.second();
+        }
+        catch (const std::exception& e) {
+            std::cerr << "[EXCEPTION] "
+                      << test.first << ": "
+                      << e.what() << '\n';
+        }
+        catch (...) {
+            std::cerr << "[EXCEPTION] "
+                      << test.first << ": unknown exception\n";
+        }
+
+        std::cout << (passed ? "[PASS] " : "[FAIL] ")
+                  << test.first << '\n';
+
+        if (!passed) {
+            ++failed;
+        }
     }
-    std::cout<<"\nPassed: "<<(10-failed)<<"/10\n";
-    return failed==0?0:1;
+
+    const int passed =
+        static_cast<int>(tests.size()) - failed;
+
+    std::cout << "\nPassed: "
+              << passed << "/" << tests.size() << '\n';
+
+    std::cout << "Failed: " << failed << '\n';
+
+    return failed == 0 ? 0 : 1;
 }

@@ -41,3 +41,9 @@ else()
 endif()
 
 message(STATUS "LKF-EKF CMake configuration completed.")
+# LKF_EKF_VALIDATION_INTEGRATED
+if(LKF_EKF_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(core/scalar_lkf)
+    add_subdirectory(core/scalar_lkf/validation)
+endif()
