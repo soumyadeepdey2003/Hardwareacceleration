@@ -173,6 +173,26 @@ if %errorlevel% neq 0 goto :VCEnd</Command>
       <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
       <CopyToOutputDirectory>Never</CopyToOutputDirectory>
     </ProjectReference>
+    <ProjectReference Include="E:\LKF--EKF\build\core\scalar_lkf\reference_lkf\reference_lkf.vcxproj">
+      <Project>{AC72BA68-2BDF-3964-B758-5D271D7250B4}</Project>
+      <Name>reference_lkf</Name>
+    </ProjectReference>
+    <ProjectReference Include="E:\LKF--EKF\build\core\scalar_lkf\scalar_lkf.vcxproj">
+      <Project>{F36F7738-1BA3-3AAD-BEF0-2D476B255638}</Project>
+      <Name>scalar_lkf</Name>
+    </ProjectReference>
+    <ProjectReference Include="E:\LKF--EKF\build\core\scalar_lkf\validation\scalar_lkf_validation.vcxproj">
+      <Project>{D3A624EA-2D7C-3964-A704-03FD1B339067}</Project>
+      <Name>scalar_lkf_validation</Name>
+    </ProjectReference>
+    <ProjectReference Include="E:\LKF--EKF\build\core\scalar_lkf\reference_lkf\test_reference_lkf.vcxproj">
+      <Project>{0839F157-A0E9-36E4-8513-6160EF5CF21A}</Project>
+      <Name>test_reference_lkf</Name>
+    </ProjectReference>
+    <ProjectReference Include="E:\LKF--EKF\build\core\scalar_lkf\test_scalar_lkf.vcxproj">
+      <Project>{44915A79-E72E-3982-8EE0-9D038728B87F}</Project>
+      <Name>test_scalar_lkf</Name>
+    </ProjectReference>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

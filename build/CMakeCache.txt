@@ -197,8 +197,8 @@ LKF_EKF_BUILD_APPS:BOOL=OFF
 //Build benchmarks
 LKF_EKF_BUILD_BENCHMARKS:BOOL=OFF
 
-//Build tests
-LKF_EKF_BUILD_TESTS:BOOL=OFF
+//Build reference and scalar LKF tests
+LKF_EKF_BUILD_TESTS:BOOL=ON
 
 //Enable CUDA when available
 LKF_EKF_ENABLE_CUDA:BOOL=ON
@@ -217,6 +217,24 @@ OpenMP_CXX_FLAGS:STRING=-openmp
 
 //CXX compiler libraries for OpenMP parallelization
 OpenMP_CXX_LIB_NAMES:STRING=
+
+//Value Computed by CMake
+reference_lkf_BINARY_DIR:STATIC=E:/LKF--EKF/build/core/scalar_lkf/reference_lkf
+
+//Value Computed by CMake
+reference_lkf_IS_TOP_LEVEL:STATIC=OFF
+
+//Value Computed by CMake
+reference_lkf_SOURCE_DIR:STATIC=E:/LKF--EKF/core/reference_lkf
+
+//Value Computed by CMake
+scalar_lkf_BINARY_DIR:STATIC=E:/LKF--EKF/build/core/scalar_lkf
+
+//Value Computed by CMake
+scalar_lkf_IS_TOP_LEVEL:STATIC=OFF
+
+//Value Computed by CMake
+scalar_lkf_SOURCE_DIR:STATIC=E:/LKF--EKF/core/scalar_lkf
 
 
 ########################
@@ -299,7 +317,7 @@ CMAKE_MODULE_LINKER_FLAGS_RELWITHDEBINFO-ADVANCED:INTERNAL=1
 //ADVANCED property for variable: CMAKE_MT
 CMAKE_MT-ADVANCED:INTERNAL=1
 //number of local generators
-CMAKE_NUMBER_OF_MAKEFILES:INTERNAL=1
+CMAKE_NUMBER_OF_MAKEFILES:INTERNAL=4
 //Platform information initialized
 CMAKE_PLATFORM_INFO_INITIALIZED:INTERNAL=1
 //noop for ranlib
