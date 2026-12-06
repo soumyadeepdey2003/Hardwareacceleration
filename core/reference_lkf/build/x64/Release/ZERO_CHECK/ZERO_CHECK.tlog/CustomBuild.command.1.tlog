@@ -1,0 +1,10 @@
+^E:\LKF--EKF\CORE\REFERENCE_LKF\BUILD\CMAKEFILES\4A57D645E8CE54E52C06350BE4E57613\GENERATE.STAMP.RULE
+setlocal
+C:\MinGW\bin\cmake.exe -SE:/LKF--EKF/core/reference_lkf -BE:/LKF--EKF/core/reference_lkf/build --check-stamp-list CMakeFiles/generate.stamp.list --vs-solution-file E:/LKF--EKF/core/reference_lkf/build/reference_lkf.sln
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd
