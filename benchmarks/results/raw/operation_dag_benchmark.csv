@@ -1,6 +1,0 @@
-workload,workers,repetitions,sequential_median_ms,dag_construction_ms,dag_execution_median_ms,dag_total_median_ms,sequential_checksum,dag_checksum
-64,8,9,0.0001,0.0304,0.6272,0.6576,520,520
-256,8,9,0.0002,0.0556,0.4129,0.4685,8224,8224
-1024,8,9,0.0005,0.1477,0.3669,0.5146,131200,131200
-4096,8,9,0.0022,0.7915,1.2175,2.009,2097664,2097664
-8192,8,9,0.0042,2.0513,2.2307,4.282,8389632,8389632
