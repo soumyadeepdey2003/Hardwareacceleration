@@ -6,46 +6,8 @@
     </CustomBuild>
   </ItemGroup>
   <ItemGroup>
-    <None Include="E:\LKF--EKF\cmake\BuildTargets.cmake">
-      <Filter>Buildsystem Input Files\cmake</Filter>
-    </None>
-    <None Include="E:\LKF--EKF\cmake\CompilerOptions.cmake">
-      <Filter>Buildsystem Input Files\cmake</Filter>
-    </None>
-    <None Include="E:\LKF--EKF\cmake\Dependencies.cmake">
-      <Filter>Buildsystem Input Files\cmake</Filter>
-    </None>
-    <None Include="E:\LKF--EKF\cmake\EnableCUDA.cmake">
-      <Filter>Buildsystem Input Files\cmake</Filter>
-    </None>
-    <None Include="E:\LKF--EKF\cmake\EnableOpenMP.cmake">
-      <Filter>Buildsystem Input Files\cmake</Filter>
-    </None>
-    <None Include="E:\LKF--EKF\core\reference_lkf\CMakeLists.txt">
-      <Filter>Buildsystem Input Files\core\reference_lkf</Filter>
-    </None>
-    <None Include="E:\LKF--EKF\core\scalar_lkf\CMakeLists.txt">
-      <Filter>Buildsystem Input Files\core\scalar_lkf</Filter>
-    </None>
-    <None Include="E:\LKF--EKF\core\scalar_lkf\validation\CMakeLists.txt">
-      <Filter>Buildsystem Input Files\core\scalar_lkf\validation</Filter>
-    </None>
-  </ItemGroup>
-  <ItemGroup>
     <Filter Include="CMake Rules">
       <UniqueIdentifier>{E13D7C0B-DD3E-3C5A-BD9A-7FF5116D43E2}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="Buildsystem Input Files\cmake">
-      <UniqueIdentifier>{1EEB4C80-CEF1-31CC-A502-C012395FB8BA}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="Buildsystem Input Files\core\reference_lkf">
-      <UniqueIdentifier>{64A26D1E-1CE1-32C2-91BF-34A597B31476}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="Buildsystem Input Files\core\scalar_lkf">
-      <UniqueIdentifier>{1C54277B-B1C3-32C7-8644-A9B85AC60C1A}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="Buildsystem Input Files\core\scalar_lkf\validation">
-      <UniqueIdentifier>{4474CAA2-A393-3225-8BDD-72D6301B97BE}</UniqueIdentifier>
     </Filter>
   </ItemGroup>
 </Project>

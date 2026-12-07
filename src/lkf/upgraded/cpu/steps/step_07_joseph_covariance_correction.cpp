@@ -1,33 +1,87 @@
 ﻿#include "lkf/upgraded/steps/step_07_joseph_covariance_correction.hpp"
-#include "lkf/upgraded/detail/matrix3.hpp"
+
 namespace kf::lkf::upgraded {
+
 void correct_covariance(const Covariance& p, const Measurement& z, const KalmanGain& k, Covariance& o) {
-    Mat3 K0{},K1{},Kt0{},Kt1{};
-    for(int r=0;r<3;++r) for(int c=0;c<3;++c) {
-        K0[3*r+c]=k.value[3*r+c];
-        K1[3*r+c]=k.value[9+3*r+c];
+    // M = I_3 - U, N = -V
+    double M[9]{};
+    double N[9]{};
+    for (int r = 0; r < 3; ++r) {
+        for (int c = 0; c < 3; ++c) {
+            const double u = k.value[3 * r + c];
+            const double v = k.value[9 + 3 * r + c];
+            M[3 * r + c] = ((r == c) ? 1.0 : 0.0) - u;
+            N[3 * r + c] = -v;
+        }
     }
 
-    const Mat3 IminusK0{
-        1-K0[0],-K0[1],-K0[2],
-        -K0[3],1-K0[4],-K0[5],
-        -K0[6],-K0[7],1-K0[8]
-    };
+    // Intermediate reusable products: MA = M * A^-, NA = N * A^-, NC = N * C^-
+    // UR = U * R, VR = V * R
+    double MA[9]{}, NA[9]{}, NC[9]{}, UR[9]{}, VR[9]{};
+    for (int r = 0; r < 3; ++r) {
+        for (int c = 0; c < 3; ++c) {
+            double s_ma = 0.0, s_na = 0.0, s_nc = 0.0, s_ur = 0.0, s_vr = 0.0;
+            for (int m = 0; m < 3; ++m) {
+                const double m_rm = M[3 * r + m];
+                const double n_rm = N[3 * r + m];
+                const double u_rm = k.value[3 * r + m];
+                const double v_rm = k.value[9 + 3 * r + m];
+                const double a_mc = p.A[3 * m + c];
+                const double c_mc = p.C[3 * m + c];
+                const double r_mc = z.R[3 * m + c];
 
-    const Mat3 Aleft=detail::multiply(detail::multiply(IminusK0,p.A),detail::transpose(IminusK0));
-    const Mat3 Cleft=detail::multiply(detail::multiply(IminusK0,p.C),detail::transpose(IminusK0));
-    const Mat3 Dleft=detail::multiply(detail::multiply(K1,p.A),detail::transpose(K1));
+                s_ma += m_rm * a_mc;
+                s_na += n_rm * a_mc;
+                s_nc += n_rm * c_mc;
+                s_ur += u_rm * r_mc;
+                s_vr += v_rm * r_mc;
+            }
+            MA[3 * r + c] = s_ma;
+            NA[3 * r + c] = s_na;
+            NC[3 * r + c] = s_nc;
+            UR[3 * r + c] = s_ur;
+            VR[3 * r + c] = s_vr;
+        }
+    }
 
-    const Mat3 KRKt=detail::multiply(detail::multiply(K0,z.R),detail::transpose(K0));
-    const Mat3 KRKtCross=detail::multiply(detail::multiply(K0,z.R),detail::transpose(K1));
-    const Mat3 KRKtD=detail::multiply(detail::multiply(K1,z.R),detail::transpose(K1));
+    // A^+ = MA * M^T + UR * U^T (symmetric)
+    for (int r = 0; r < 3; ++r) {
+        for (int c = r; c < 3; ++c) {
+            double val = 0.0;
+            for (int m = 0; m < 3; ++m) {
+                val += MA[3 * r + m] * M[3 * c + m]
+                     + UR[3 * r + m] * k.value[3 * c + m];
+            }
+            o.A[3 * r + c] = val;
+            o.A[3 * c + r] = val;
+        }
+    }
 
-    o.A=detail::add(Aleft,KRKt);
-    o.C=detail::add(Cleft,KRKtCross);
-    o.D=detail::add(Dleft,KRKtD);
+    // C^+ = MA * N^T + M * C^- + UR * V^T
+    for (int r = 0; r < 3; ++r) {
+        for (int c = 0; c < 3; ++c) {
+            double val = 0.0;
+            for (int m = 0; m < 3; ++m) {
+                val += MA[3 * r + m] * N[3 * c + m]
+                     + M[3 * r + m] * p.C[3 * m + c]
+                     + UR[3 * r + m] * k.value[9 + 3 * c + m];
+            }
+            o.C[3 * r + c] = val;
+        }
+    }
 
-    const Mat3 crossTerm=detail::multiply(detail::multiply(K1,p.C),detail::transpose(IminusK0));
-    const Mat3 crossTranspose=detail::transpose(crossTerm);
-    o.D=detail::add(o.D,detail::add(crossTerm,crossTranspose));
+    // D^+ = NA * N^T + NC + NC^T + D^- + VR * V^T (symmetric)
+    for (int r = 0; r < 3; ++r) {
+        for (int c = r; c < 3; ++c) {
+            double val = p.D[3 * r + c] + NC[3 * r + c] + NC[3 * c + r];
+            for (int m = 0; m < 3; ++m) {
+                val += NA[3 * r + m] * N[3 * c + m]
+                     + VR[3 * r + m] * k.value[9 + 3 * c + m];
+            }
+            o.D[3 * r + c] = val;
+            o.D[3 * c + r] = val;
+        }
+    }
 }
-}
+
+} // namespace kf::lkf::upgraded

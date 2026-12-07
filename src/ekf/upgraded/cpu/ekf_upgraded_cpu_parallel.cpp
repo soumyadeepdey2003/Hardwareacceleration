@@ -1,23 +1,40 @@
-#include "ekf/upgraded/cpu/ekf_upgraded_cpu.hpp"
+﻿#include "ekf/upgraded/ekf_upgraded.hpp"
+#include <algorithm>
+#include <cstddef>
+#include <vector>
 
-namespace kf::ekf::upgraded::cpu {
+#ifdef _OPENMP
+#include <omp.h>
+#endif
 
-bool parallel_step(
-    const EkfTrack* input_tracks,
-    const EkfMeasurement* measurements,
+namespace kf::ekf::upgraded {
+
+bool upgraded_parallel_step(
+    const Track* input_tracks,
+    const Measurement* measurements,
     std::size_t count,
-    double dt,
-    double acceleration_noise_std,
-    EkfTrack* output_tracks)
+    const Parameters& params,
+    Track* output_tracks) noexcept
 {
-    return upgraded_parallel_step(
-        input_tracks,
-        measurements,
-        count,
-        dt,
-        acceleration_noise_std,
-        output_tracks
-    );
+    if (count == 0) return true;
+    if (!input_tracks || !measurements || !output_tracks) return false;
+
+    std::vector<Track> staged(count);
+    std::vector<unsigned char> ok(count, 0);
+
+    #pragma omp parallel for schedule(static)
+    for (std::ptrdiff_t i = 0; i < static_cast<std::ptrdiff_t>(count); ++i) {
+        const std::size_t idx = static_cast<std::size_t>(i);
+        Track out{};
+        if (update(input_tracks[idx], measurements[idx], params, out)) {
+            staged[idx] = out;
+            ok[idx] = 1;
+        }
+    }
+
+    for (unsigned char flag : ok) if (flag == 0) return false;
+    std::copy(staged.begin(), staged.end(), output_tracks);
+    return true;
 }
 
-}
+} // namespace kf::ekf::upgraded

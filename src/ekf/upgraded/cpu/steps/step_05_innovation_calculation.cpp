@@ -1,40 +1,15 @@
-#include "ekf/upgraded/ekf_upgraded.hpp"
+﻿#include "ekf/upgraded/steps/step_05_innovation_calculation.hpp"
 #include <cmath>
-
 namespace kf::ekf::upgraded {
-
-bool calculate_innovation(
-    const EkfMeasurement& measurement,
-    EkfWorkspace& workspace)
-{
-    if (!measurement.valid)
-        return false;
-
-    EkfInnovation result{};
-
+bool calculate_innovation(const Measurement& m, const PredictedMeasurement& p, Innovation& y) noexcept {
+    if (!m.valid) return false;
     for (int i = 0; i < 3; ++i) {
-        const double measured = measurement.value[i];
-        const double predicted =
-            workspace.predicted_measurement.value[i];
-
-        if (!std::isfinite(measured) ||
-            !std::isfinite(predicted))
-            return false;
-
-        result.value[i] = measured - predicted;
+        if (!std::isfinite(m.value[i]) || !std::isfinite(p.value[i])) return false;
+        y.value[i] = m.value[i] - p.value[i];
     }
-
-    constexpr double TWO_PI =
-        6.283185307179586476925286766559;
-
-    result.value[1] = std::remainder(result.value[1], TWO_PI);
-
-    for (double v : result.value)
-        if (!std::isfinite(v))
-            return false;
-
-    workspace.innovation = result;
+    constexpr double TWO_PI = 6.283185307179586476925286766559;
+    y.value[1] = std::remainder(y.value[1], TWO_PI);
+    for (double v : y.value) if (!std::isfinite(v)) return false;
     return true;
 }
-
-} // namespace kf::ekf::upgraded
+}

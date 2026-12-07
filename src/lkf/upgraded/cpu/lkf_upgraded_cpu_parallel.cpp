@@ -1,31 +1,52 @@
-﻿#include <vector>
+﻿#include "lkf/upgraded/lkf_upgraded.hpp"
+#include <algorithm>
+#include <cmath>
 #include <cstddef>
+#include <vector>
+
+#ifdef _OPENMP
 #include <omp.h>
+#endif
 
-namespace lkf_ekf::lkf::upgraded {
+namespace kf::lkf::upgraded {
 
-struct Track {
-    double x[6]{};
-    double A[9]{};
-    double C[9]{};
-    double D[9]{};
-};
-
-void predict_parallel(
-    std::vector<Track>& tracks,
-    double dt)
+bool upgraded_parallel_step(
+    const Track* input_tracks,
+    const Measurement* measurements,
+    std::size_t count,
+    const Parameters& params,
+    Track* output_tracks)
 {
-    const long long count =
-        static_cast<long long>(tracks.size());
+    if (count == 0)
+        return true;
+
+    if (!input_tracks || !measurements || !output_tracks)
+        return false;
+
+    if (!std::isfinite(params.dt) || params.dt < 0.0 ||
+        !std::isfinite(params.acceleration_noise_std) || params.acceleration_noise_std < 0.0)
+        return false;
+
+    std::vector<Track> staged(count);
+    std::vector<unsigned char> success(count, 0);
 
     #pragma omp parallel for schedule(static)
-    for (long long n = 0; n < count; ++n) {
-        auto& t = tracks[static_cast<std::size_t>(n)];
-
-        t.x[0] += dt * t.x[3];
-        t.x[1] += dt * t.x[4];
-        t.x[2] += dt * t.x[5];
+    for (std::ptrdiff_t i = 0; i < static_cast<std::ptrdiff_t>(count); ++i) {
+        const std::size_t idx = static_cast<std::size_t>(i);
+        Track out{};
+        if (update(input_tracks[idx], measurements[idx], params, out)) {
+            staged[idx] = out;
+            success[idx] = 1;
+        }
     }
+
+    for (unsigned char ok : success) {
+        if (ok == 0)
+            return false;
+    }
+
+    std::copy(staged.begin(), staged.end(), output_tracks);
+    return true;
 }
 
-} // namespace lkf_ekf::lkf::upgraded
+} // namespace kf::lkf::upgraded

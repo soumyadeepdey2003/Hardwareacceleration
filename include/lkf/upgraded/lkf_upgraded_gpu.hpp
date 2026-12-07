@@ -1,0 +1,19 @@
+﻿#pragma once
+
+#include "lkf/upgraded/lkf_upgraded_types.hpp"
+#include <cstddef>
+#include <vector>
+
+namespace kf::lkf::upgraded {
+
+bool upgraded_cuda_available() noexcept;
+
+bool upgraded_batch_cuda(
+    const std::vector<Track>& input,
+    const std::vector<Measurement>& measurements,
+    const Parameters& parameters,
+    std::vector<Track>& output,
+    double* kernel_ms = nullptr
+);
+
+} // namespace kf::lkf::upgraded

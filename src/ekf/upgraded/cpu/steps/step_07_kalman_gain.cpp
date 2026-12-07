@@ -1,108 +1,141 @@
-#include "ekf/upgraded/ekf_upgraded.hpp"
-#include <algorithm>
+﻿#include "ekf/upgraded/steps/step_07_kalman_gain.hpp"
 #include <cmath>
-
 namespace kf::ekf::upgraded {
+namespace {
+constexpr double kEps = 1e-12;
+constexpr double kPivotMin = 1e-14;
+inline bool is_zero(double v) noexcept { return std::abs(v) <= kEps; }
+inline bool is_one(double v) noexcept { return std::abs(v - 1.0) <= kEps; }
 
-bool calculate_kalman_gain(
-    const EkfCovariance& predicted,
-    EkfWorkspace& workspace)
-{
-    // Pivoted Gauss-Jordan inverse of S (3x3).
-    double aug[3][6]{};
+inline bool solve_cholesky_3x3(const Matrix3& S, const double B[3][6], double X[3][6]) noexcept {
+    if (S[0] <= kPivotMin) return false;
+    const double l00 = std::sqrt(S[0]);
+    const double inv_l00 = 1.0 / l00;
+    const double l10 = S[3] * inv_l00;
+    const double l20 = S[6] * inv_l00;
+    const double d11 = S[4] - l10 * l10;
+    if (d11 <= kPivotMin) return false;
+    const double l11 = std::sqrt(d11);
+    const double inv_l11 = 1.0 / l11;
+    const double l21 = (S[7] - l20 * l10) * inv_l11;
+    const double d22 = S[8] - l20 * l20 - l21 * l21;
+    if (d22 <= kPivotMin) return false;
+    const double l22 = std::sqrt(d22);
+    const double inv_l22 = 1.0 / l22;
 
-    for (int r = 0; r < 3; ++r) {
-        for (int c = 0; c < 3; ++c)
-            aug[r][c] = workspace.innovation_covariance.S[r * 3 + c];
-        aug[r][r + 3] = 1.0;
+    for (int col = 0; col < 6; ++col) {
+        const double y0 = B[0][col] * inv_l00;
+        const double y1 = (B[1][col] - l10 * y0) * inv_l11;
+        const double y2 = (B[2][col] - l20 * y0 - l21 * y1) * inv_l22;
+        const double x2 = y2 * inv_l22;
+        const double x1 = (y1 - l21 * x2) * inv_l11;
+        const double x0 = (y0 - l10 * x1 - l20 * x2) * inv_l00;
+        if (!std::isfinite(x0) || !std::isfinite(x1) || !std::isfinite(x2)) return false;
+        X[0][col] = x0; X[1][col] = x1; X[2][col] = x2;
     }
-
-    for (int p = 0; p < 3; ++p) {
-        int pivot_row = p;
-        double largest = std::abs(aug[p][p]);
-
-        for (int r = p + 1; r < 3; ++r) {
-            const double candidate = std::abs(aug[r][p]);
-            if (candidate > largest) {
-                largest = candidate;
-                pivot_row = r;
-            }
-        }
-
-        if (!std::isfinite(largest) || largest <= 1.0e-14)
-            return false;
-
-        if (pivot_row != p) {
-            for (int c = 0; c < 6; ++c)
-                std::swap(aug[p][c], aug[pivot_row][c]);
-        }
-
-        const double divisor = aug[p][p];
-        for (int c = 0; c < 6; ++c)
-            aug[p][c] /= divisor;
-
-        for (int r = 0; r < 3; ++r) {
-            if (r == p)
-                continue;
-
-            const double factor = aug[r][p];
-            for (int c = 0; c < 6; ++c)
-                aug[r][c] -= factor * aug[p][c];
-        }
-    }
-
-    double invS[9]{};
-    for (int r = 0; r < 3; ++r) {
-        for (int c = 0; c < 3; ++c) {
-            invS[r * 3 + c] = aug[r][c + 3];
-            if (!std::isfinite(invS[r * 3 + c]))
-                return false;
-        }
-    }
-
-    // P H': P = [A C; C' D], H = [Hpos 0].
-    double pht[18]{};
-
-    for (int i = 0; i < 6; ++i) {
-        for (int m = 0; m < 3; ++m) {
-            double sum = 0.0;
-
-            for (int j = 0; j < 3; ++j) {
-                double p_ij;
-
-                if (i < 3) {
-                    p_ij = predicted.A[i * 3 + j];
-                } else {
-                    // Lower-left block of P is C transpose.
-                    p_ij = predicted.C[j * 3 + (i - 3)];
-                }
-
-                sum += p_ij * workspace.H[m * 6 + j];
-            }
-
-            pht[i * 3 + m] = sum;
-        }
-    }
-
-    EkfKalmanGain result{};
-
-    // K = (P H') S^-1.
-    for (int i = 0; i < 6; ++i) {
-        for (int j = 0; j < 3; ++j) {
-            double sum = 0.0;
-
-            for (int k = 0; k < 3; ++k)
-                sum += pht[i * 3 + k] * invS[k * 3 + j];
-
-            if (!std::isfinite(sum))
-                return false;
-
-            result.K[i * 3 + j] = sum;
-        }
-    }
-
-    workspace.gain = result;
     return true;
 }
 
-} // namespace kf::ekf::upgraded
+inline bool solve_gauss_jordan_3x3(const Matrix3& S, const double B[3][6], double X[3][6]) noexcept {
+    double aug[3][9]{};
+    for (int r = 0; r < 3; ++r) {
+        aug[r][0] = S[3 * r + 0]; aug[r][1] = S[3 * r + 1]; aug[r][2] = S[3 * r + 2];
+        for (int c = 0; c < 6; ++c) aug[r][3 + c] = B[r][c];
+    }
+    for (int p = 0; p < 3; ++p) {
+        int piv = p;
+        double best = std::abs(aug[p][p]);
+        for (int r = p + 1; r < 3; ++r) {
+            const double cand = std::abs(aug[r][p]);
+            if (cand > best) { best = cand; piv = r; }
+        }
+        if (!std::isfinite(best) || best <= kPivotMin) return false;
+        if (piv != p) {
+            for (int c = p; c < 9; ++c) { const double t = aug[p][c]; aug[p][c] = aug[piv][c]; aug[piv][c] = t; }
+        }
+        const double inv_piv = 1.0 / aug[p][p];
+        for (int c = p; c < 9; ++c) aug[p][c] *= inv_piv;
+        for (int r = 0; r < 3; ++r) {
+            if (r == p) continue;
+            const double f = aug[r][p];
+            if (f != 0.0) for (int c = p; c < 9; ++c) aug[r][c] -= f * aug[p][c];
+        }
+    }
+    for (int r = 0; r < 3; ++r)
+        for (int c = 0; c < 6; ++c) {
+            if (!std::isfinite(aug[r][3 + c])) return false;
+            X[r][c] = aug[r][3 + c];
+        }
+    return true;
+}
+} // namespace
+
+bool calculate_kalman_gain(const Covariance& p, const MeasurementJacobian& H, const InnovationCovariance& s, KalmanGain& gain) noexcept {
+    const Matrix3& S = s.S;
+    for (double v : S) if (!std::isfinite(v)) return false;
+
+    // B = H_p * [A^-, C^-] (3x6)
+    double B[3][6]{};
+    for (int r = 0; r < 3; ++r) {
+        const double h0 = H[6 * r + 0], h1 = H[6 * r + 1], h2 = H[6 * r + 2];
+        for (int c = 0; c < 3; ++c) {
+            B[r][c]     = h0 * p.A[0 * 3 + c] + h1 * p.A[1 * 3 + c] + h2 * p.A[2 * 3 + c];
+            B[r][3 + c] = h0 * p.C[0 * 3 + c] + h1 * p.C[1 * 3 + c] + h2 * p.C[2 * 3 + c];
+        }
+    }
+
+    double X[3][6]{};
+    const bool off_01 = is_zero(S[1]) && is_zero(S[3]);
+    const bool off_02 = is_zero(S[2]) && is_zero(S[6]);
+    const bool off_12 = is_zero(S[5]) && is_zero(S[7]);
+
+    if (off_01 && off_02 && off_12) {
+        if (is_one(S[0]) && is_one(S[4]) && is_one(S[8])) {
+            for (int r = 0; r < 3; ++r) for (int c = 0; c < 6; ++c) X[r][c] = B[r][c];
+        } else {
+            if (std::abs(S[0]) <= kPivotMin || std::abs(S[4]) <= kPivotMin || std::abs(S[8]) <= kPivotMin) return false;
+            const double rho0 = 1.0 / S[0], rho1 = 1.0 / S[4], rho2 = 1.0 / S[8];
+            for (int c = 0; c < 6; ++c) {
+                X[0][c] = B[0][c] * rho0;
+                X[1][c] = B[1][c] * rho1;
+                X[2][c] = B[2][c] * rho2;
+            }
+        }
+    } else if (off_02 && off_12) {
+        const double det2 = S[0] * S[4] - S[1] * S[3];
+        if (std::abs(det2) <= kPivotMin || std::abs(S[8]) <= kPivotMin) return false;
+        const double inv_det2 = 1.0 / det2, rho2 = 1.0 / S[8];
+        for (int c = 0; c < 6; ++c) {
+            X[0][c] = (S[4] * B[0][c] - S[1] * B[1][c]) * inv_det2;
+            X[1][c] = (-S[3] * B[0][c] + S[0] * B[1][c]) * inv_det2;
+            X[2][c] = B[2][c] * rho2;
+        }
+    } else if (is_zero(S[3]) && is_zero(S[6]) && is_zero(S[7])) {
+        if (std::abs(S[0]) <= kPivotMin || std::abs(S[4]) <= kPivotMin || std::abs(S[8]) <= kPivotMin) return false;
+        const double r0 = 1.0 / S[0], r1 = 1.0 / S[4], r2 = 1.0 / S[8];
+        for (int c = 0; c < 6; ++c) {
+            X[2][c] = B[2][c] * r2;
+            X[1][c] = (B[1][c] - S[5] * X[2][c]) * r1;
+            X[0][c] = (B[0][c] - S[1] * X[1][c] - S[2] * X[2][c]) * r0;
+        }
+    } else if (is_zero(S[1]) && is_zero(S[2]) && is_zero(S[5])) {
+        if (std::abs(S[0]) <= kPivotMin || std::abs(S[4]) <= kPivotMin || std::abs(S[8]) <= kPivotMin) return false;
+        const double r0 = 1.0 / S[0], r1 = 1.0 / S[4], r2 = 1.0 / S[8];
+        for (int c = 0; c < 6; ++c) {
+            X[0][c] = B[0][c] * r0;
+            X[1][c] = (B[1][c] - S[3] * X[0][c]) * r1;
+            X[2][c] = (B[2][c] - S[6] * X[0][c] - S[7] * X[1][c]) * r2;
+        }
+    } else {
+        const bool sym = is_zero(S[1] - S[3]) && is_zero(S[2] - S[6]) && is_zero(S[5] - S[7]);
+        if (!sym || !solve_cholesky_3x3(S, B, X)) {
+            if (!solve_gauss_jordan_3x3(S, B, X)) return false;
+        }
+    }
+
+    for (int r = 0; r < 6; ++r)
+        for (int c = 0; c < 3; ++c)
+            gain.K[3 * r + c] = X[c][r];
+    return true;
+}
+}

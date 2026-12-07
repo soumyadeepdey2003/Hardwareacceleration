@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "ekf/ekf_types.hpp"
 
@@ -13,6 +13,7 @@ using kf::common::EkfInnovation;
 using kf::common::EkfKalmanGain;
 using kf::common::EkfJacobian;
 using kf::common::EkfInnovationCovariance;
+using kf::common::EkfPredictedMeasurement;
 
 // Stage 1
 bool predict_state(
@@ -109,3 +110,4 @@ bool original_parallel_step(
 );
 
 } // namespace kf::ekf::original
+

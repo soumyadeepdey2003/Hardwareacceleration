@@ -1,139 +1,80 @@
-#include "lkf/lkf_original_gpu.hpp"
+﻿#include "lkf/lkf_original_gpu.hpp"
 #include "lkf/original/gpu/lkf_original_gpu_stages.cuh"
 
 #include <cuda_runtime.h>
-#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <vector>
 
-namespace kf {
-namespace lkf {
+namespace kf::lkf::original {
 namespace {
 
-__device__ bool finite_value(double x) {
-    return isfinite(x);
-}
-
-__global__ void original_lkf_kernel(
-    const double* input_x,
-    const double* input_p,
-    const double* input_z,
-    const int* input_valid,
-    double* output_x,
-    double* output_p,
+__global__ void original_lkf_batch_kernel(
+    const Track* input_tracks,
+    const Measurement* measurements,
+    Track* output_tracks,
     int* status,
-    int count,
+    std::size_t count,
     double dt,
-    double q,
-    const double* R)
+    double acceleration_variance)
 {
-    const int n = blockIdx.x * blockDim.x + threadIdx.x;
-    if (n >= count) return;
+    const std::size_t n =
+        static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (n >= count)
+        return;
 
-    gpu_detail::OriginalLkfGpuWorkspace workspace{};
+    kf::lkf::gpu_detail::OriginalLkfGpuWorkspace w{};
+    w.dt = dt;
+    w.acceleration_variance = acceleration_variance;
+    w.measurement_valid = 1;
 
-    workspace.dt = dt;
-    workspace.acceleration_variance = q;
-    workspace.measurement_valid = input_valid[n];
+    const double* in_x = reinterpret_cast<const double*>(&input_tracks[n].state.value);
+    const double* in_A = reinterpret_cast<const double*>(&input_tracks[n].covariance.A);
+    const double* in_C = reinterpret_cast<const double*>(&input_tracks[n].covariance.C);
+    const double* in_D = reinterpret_cast<const double*>(&input_tracks[n].covariance.D);
+    const double* meas_z = reinterpret_cast<const double*>(&measurements[n].position);
+    const double* meas_R = reinterpret_cast<const double*>(&measurements[n].R);
 
-    for (int i = 0; i < 6; ++i) {
-        workspace.input_x[i] = input_x[n * 6 + i];
-    }
+    for (int i = 0; i < 6; ++i)
+        w.input_x[i] = in_x[i];
 
-    for (int i = 0; i < 36; ++i) {
-        workspace.input_P[i] = input_p[n * 36 + i];
-    }
-
-    for (int i = 0; i < 3; ++i) {
-        workspace.measurement_z[i] = input_z[n * 3 + i];
-    }
-
-    for (int i = 0; i < 9; ++i) {
-        workspace.measurement_R[i] = R[i];
-
-        if (!gpu_detail::gpu_finite(R[i])) {
-            status[n] = 0;
-            return;
+    for (int r = 0; r < 3; ++r) {
+        w.measurement_z[r] = meas_z[r];
+        for (int c = 0; c < 3; ++c) {
+            w.measurement_R[r * 3 + c] = meas_R[r * 3 + c];
+            w.input_P[r * 6 + c]             = in_A[r * 3 + c];
+            w.input_P[r * 6 + (c + 3)]       = in_C[r * 3 + c];
+            w.input_P[(r + 3) * 6 + c]       = in_C[c * 3 + r];
+            w.input_P[(r + 3) * 6 + (c + 3)] = in_D[r * 3 + c];
         }
     }
 
-    // Stage 1: State prediction.
-    if (!gpu_detail::original_lkf_gpu_stage_01_state_prediction(
-            &workspace)) {
-        status[n] = 0;
-        return;
-    }
+    if (!kf::lkf::gpu_detail::original_lkf_gpu_stage_01_state_prediction(&w)) { status[n] = 0; return; }
+    if (!kf::lkf::gpu_detail::original_lkf_gpu_stage_02_covariance_prediction(&w)) { status[n] = 0; return; }
+    if (!kf::lkf::gpu_detail::original_lkf_gpu_stage_03_innovation_calculation(&w)) { status[n] = 0; return; }
+    if (!kf::lkf::gpu_detail::original_lkf_gpu_stage_04_innovation_covariance(&w)) { status[n] = 0; return; }
+    if (!kf::lkf::gpu_detail::original_lkf_gpu_stage_05_kalman_gain(&w)) { status[n] = 0; return; }
+    if (!kf::lkf::gpu_detail::original_lkf_gpu_stage_06_state_correction(&w)) { status[n] = 0; return; }
+    if (!kf::lkf::gpu_detail::original_lkf_gpu_stage_07_joseph_covariance_correction(&w)) { status[n] = 0; return; }
 
-    // Stage 2: Covariance prediction.
-    if (!gpu_detail::original_lkf_gpu_stage_02_covariance_prediction(
-            &workspace)) {
-        status[n] = 0;
-        return;
-    }
+    double* out_x = reinterpret_cast<double*>(&output_tracks[n].state.value);
+    double* out_A = reinterpret_cast<double*>(&output_tracks[n].covariance.A);
+    double* out_C = reinterpret_cast<double*>(&output_tracks[n].covariance.C);
+    double* out_D = reinterpret_cast<double*>(&output_tracks[n].covariance.D);
 
-    // Missing measurement: prediction-only update.
-    if (workspace.measurement_valid == 0) {
-        for (int i = 0; i < 6; ++i) {
-            output_x[n * 6 + i] = workspace.predicted_x[i];
+    for (int i = 0; i < 6; ++i)
+        out_x[i] = w.corrected_x[i];
+
+    for (int r = 0; r < 3; ++r) {
+        for (int c = 0; c < 3; ++c) {
+            out_A[r * 3 + c] = w.corrected_P[r * 6 + c];
+            out_C[r * 3 + c] = w.corrected_P[r * 6 + (c + 3)];
+            out_D[r * 3 + c] = w.corrected_P[(r + 3) * 6 + (c + 3)];
         }
-
-        for (int i = 0; i < 36; ++i) {
-            output_p[n * 36 + i] = workspace.predicted_P[i];
-        }
-
-        status[n] = 1;
-        return;
-    }
-
-    // Stage 3: Innovation calculation.
-    if (!gpu_detail::original_lkf_gpu_stage_03_innovation_calculation(
-            &workspace)) {
-        status[n] = 0;
-        return;
-    }
-
-    // Stage 4: Innovation covariance.
-    if (!gpu_detail::original_lkf_gpu_stage_04_innovation_covariance(
-            &workspace)) {
-        status[n] = 0;
-        return;
-    }
-
-    // Stage 5: Conventional Kalman gain.
-    if (!gpu_detail::original_lkf_gpu_stage_05_kalman_gain(
-            &workspace)) {
-        status[n] = 0;
-        return;
-    }
-
-    // Stage 6: State correction.
-    if (!gpu_detail::original_lkf_gpu_stage_06_state_correction(
-            &workspace)) {
-        status[n] = 0;
-        return;
-    }
-
-    // Stage 7: Joseph covariance correction.
-    if (!gpu_detail::original_lkf_gpu_stage_07_joseph_covariance_correction(
-            &workspace)) {
-        status[n] = 0;
-        return;
-    }
-
-    // Commit this track's output only after all stages succeed.
-    for (int i = 0; i < 6; ++i) {
-        output_x[n * 6 + i] = workspace.corrected_x[i];
-    }
-
-    for (int i = 0; i < 36; ++i) {
-        output_p[n * 36 + i] = workspace.corrected_P[i];
     }
 
     status[n] = 1;
 }
-
-bool cuda_ok(cudaError_t e) { return e == cudaSuccess; }
 
 } // namespace
 
@@ -154,89 +95,71 @@ bool original_batch_cuda(
     if (n == 0 || measurements.size() != n || !original_cuda_available())
         return false;
 
-    if (!std::isfinite(parameters.dt) ||
-        !std::isfinite(parameters.acceleration_variance) ||
-        parameters.dt < 0.0 || parameters.acceleration_variance < 0.0)
+    if (!std::isfinite(parameters.dt) || parameters.dt < 0.0 ||
+        !std::isfinite(parameters.acceleration_noise_std) ||
+        parameters.acceleration_noise_std < 0.0)
         return false;
 
-    std::vector<double> hx(n*6), hp(n*36), hz(n*3);
-    std::vector<int> hv(n), hs(n, 0);
-    std::vector<double> ox(n*6), op(n*36);
+    const double q_var = parameters.acceleration_noise_std * parameters.acceleration_noise_std;
 
-    for (std::size_t i=0; i<n; ++i) {
-        for (int j=0; j<6; ++j) hx[i*6+j]=input[i].x[j];
-        for (int j=0; j<36; ++j) hp[i*36+j]=input[i].P[j];
-        for (int j=0; j<3; ++j) hz[i*3+j]=measurements[i].z[j];
-        hv[i]=measurements[i].valid ? 1 : 0;
-    }
+    Track* d_in = nullptr;
+    Measurement* d_meas = nullptr;
+    Track* d_out = nullptr;
+    int* d_status = nullptr;
+    cudaEvent_t start = nullptr, stop = nullptr;
 
-    double *dx=nullptr, *dp=nullptr, *dz=nullptr, *dox=nullptr, *dop=nullptr, *dR=nullptr;
-    int *dv=nullptr, *ds=nullptr;
-    cudaEvent_t start=nullptr, stop=nullptr;
+    const std::size_t track_bytes = n * sizeof(Track);
+    const std::size_t meas_bytes = n * sizeof(Measurement);
+    const std::size_t status_bytes = n * sizeof(int);
+
     bool ok = true;
-    const std::size_t bx=n*6*sizeof(double), bp=n*36*sizeof(double);
-    const std::size_t bz=n*3*sizeof(double), bv=n*sizeof(int);
+    if (cudaMalloc(&d_in, track_bytes) != cudaSuccess) ok = false;
+    if (ok && cudaMalloc(&d_meas, meas_bytes) != cudaSuccess) ok = false;
+    if (ok && cudaMalloc(&d_out, track_bytes) != cudaSuccess) ok = false;
+    if (ok && cudaMalloc(&d_status, status_bytes) != cudaSuccess) ok = false;
 
-#define ALLOC(ptr, bytes) do { if (ok && !cuda_ok(cudaMalloc(&(ptr),(bytes)))) ok=false; } while(0)
-#define COPY(dst, src, bytes, kind) do { if (ok && !cuda_ok(cudaMemcpy((dst),(src),(bytes),(kind)))) ok=false; } while(0)
+    if (ok && cudaMemcpy(d_in, input.data(), track_bytes, cudaMemcpyHostToDevice) != cudaSuccess) ok = false;
+    if (ok && cudaMemcpy(d_meas, measurements.data(), meas_bytes, cudaMemcpyHostToDevice) != cudaSuccess) ok = false;
+    if (ok && cudaMemset(d_status, 0, status_bytes) != cudaSuccess) ok = false;
 
-    ALLOC(dx,bx); ALLOC(dp,bp); ALLOC(dz,bz); ALLOC(dv,bv);
-    ALLOC(dox,bx); ALLOC(dop,bp); ALLOC(ds,bv); ALLOC(dR,9*sizeof(double));
-
-    COPY(dx,hx.data(),bx,cudaMemcpyHostToDevice);
-    COPY(dp,hp.data(),bp,cudaMemcpyHostToDevice);
-    COPY(dz,hz.data(),bz,cudaMemcpyHostToDevice);
-    COPY(dv,hv.data(),bv,cudaMemcpyHostToDevice);
-    COPY(dR,parameters.R.data(),9*sizeof(double),cudaMemcpyHostToDevice);
-
-    if (ok && (!cuda_ok(cudaEventCreate(&start)) || !cuda_ok(cudaEventCreate(&stop))))
-        ok=false;
+    if (ok && (cudaEventCreate(&start) != cudaSuccess || cudaEventCreate(&stop) != cudaSuccess))
+        ok = false;
 
     if (ok) {
-        const int threads=128;
-        const int blocks=static_cast<int>((n+threads-1)/threads);
-        if (!cuda_ok(cudaEventRecord(start))) ok=false;
+        constexpr unsigned threads = 128;
+        const unsigned blocks = static_cast<unsigned>((n + threads - 1) / threads);
+        if (cudaEventRecord(start) != cudaSuccess) ok = false;
         if (ok) {
-            original_lkf_kernel<<<blocks,threads>>>(
-                dx,dp,dz,dv,dox,dop,ds,static_cast<int>(n),
-                parameters.dt,parameters.acceleration_variance,dR);
-            if (!cuda_ok(cudaGetLastError())) ok=false;
+            original_lkf_batch_kernel<<<blocks, threads>>>(
+                d_in, d_meas, d_out, d_status, n, parameters.dt, q_var);
+            if (cudaGetLastError() != cudaSuccess) ok = false;
         }
-        if (ok && !cuda_ok(cudaEventRecord(stop))) ok=false;
-        if (ok && !cuda_ok(cudaEventSynchronize(stop))) ok=false;
+        if (ok && cudaEventRecord(stop) != cudaSuccess) ok = false;
+        if (ok && cudaEventSynchronize(stop) != cudaSuccess) ok = false;
         if (ok && kernel_ms) {
-            float ms=0.0f;
-            if (!cuda_ok(cudaEventElapsedTime(&ms,start,stop))) ok=false;
-            else *kernel_ms=static_cast<double>(ms);
+            float ms = 0.0f;
+            if (cudaEventElapsedTime(&ms, start, stop) != cudaSuccess) ok = false;
+            else *kernel_ms = static_cast<double>(ms);
         }
     }
 
-    if (ok) {
-        COPY(ox.data(),dox,bx,cudaMemcpyDeviceToHost);
-        COPY(op.data(),dop,bp,cudaMemcpyDeviceToHost);
-        COPY(hs.data(),ds,bv,cudaMemcpyDeviceToHost);
-    }
+    std::vector<Track> result(n);
+    std::vector<int> h_status(n, 0);
+    if (ok && cudaMemcpy(result.data(), d_out, track_bytes, cudaMemcpyDeviceToHost) != cudaSuccess) ok = false;
+    if (ok && cudaMemcpy(h_status.data(), d_status, status_bytes, cudaMemcpyDeviceToHost) != cudaSuccess) ok = false;
 
     if (start) cudaEventDestroy(start);
     if (stop) cudaEventDestroy(stop);
-    if (dx) cudaFree(dx); if (dp) cudaFree(dp); if (dz) cudaFree(dz);
-    if (dv) cudaFree(dv); if (dox) cudaFree(dox); if (dop) cudaFree(dop);
-    if (ds) cudaFree(ds); if (dR) cudaFree(dR);
-
-#undef ALLOC
-#undef COPY
+    if (d_in) cudaFree(d_in);
+    if (d_meas) cudaFree(d_meas);
+    if (d_out) cudaFree(d_out);
+    if (d_status) cudaFree(d_status);
 
     if (!ok) return false;
-    for (int s : hs) if (s != 1) return false;
+    for (int s : h_status) if (s != 1) return false;
 
-    std::vector<Track> result(n);
-    for (std::size_t i=0; i<n; ++i) {
-        for (int j=0; j<6; ++j) result[i].x[j]=ox[i*6+j];
-        for (int j=0; j<36; ++j) result[i].P[j]=op[i*36+j];
-    }
     output.swap(result);
     return true;
 }
 
-} // namespace lkf
-} // namespace kf
+} // namespace kf::lkf::original
