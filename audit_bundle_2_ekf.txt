@@ -1,0 +1,4477 @@
+================================================================================
+FILE: include\ekf\ekf_types.hpp
+================================================================================
+#pragma once
+
+#include <array>
+#include <cstddef>
+
+namespace kf::common {
+
+using EkfMatrix3 = std::array<double, 9>;
+using EkfMatrix6 = std::array<double, 36>;
+using EkfJacobian = std::array<double, 18>;
+
+struct EkfState {
+    // [x, y, z, vx, vy, vz]
+    std::array<double, 6> value{};
+};
+
+struct EkfCovariance {
+    // P = [ A  C  ]
+    //     [ C' D  ]
+    EkfMatrix3 A{};
+    EkfMatrix3 C{};
+    EkfMatrix3 D{};
+};
+
+struct EkfMeasurement {
+    // Spherical measurement [range, azimuth, elevation].
+    std::array<double, 3> value{};
+    EkfMatrix3 R{};
+    bool valid = true;
+};
+
+struct EkfPredictedMeasurement {
+    std::array<double, 3> value{};
+};
+
+struct EkfInnovation {
+    std::array<double, 3> value{};
+};
+
+struct EkfInnovationCovariance {
+    EkfMatrix3 S{};
+};
+
+struct EkfKalmanGain {
+    // Six rows, three columns.
+    std::array<double, 18> K{};
+};
+
+struct EkfTrack {
+    EkfState state{};
+    EkfCovariance covariance{};
+};
+
+struct EkfWorkspace {
+    double dt2 = 0.0;
+    double dt3 = 0.0;
+    double dt4 = 0.0;
+
+    double qxy = 0.0;
+    double rxy = 0.0;
+    double range = 0.0;
+
+    double eta_xy = 0.0;
+    double eta_range = 0.0;
+    double eta_xy2 = 0.0;
+    double eta_range2 = 0.0;
+    double eta_range2xy = 0.0;
+
+    EkfPredictedMeasurement predicted_measurement{};
+    EkfJacobian H{};
+
+    EkfInnovation innovation{};
+    EkfInnovationCovariance innovation_covariance{};
+    EkfKalmanGain gain{};
+};
+
+} // namespace kf::common
+
+================================================================================
+FILE: include\ekf\original\ekf_original.hpp
+================================================================================
+#pragma once
+
+#include "ekf/ekf_types.hpp"
+
+namespace kf::ekf::original {
+
+using kf::common::EkfState;
+using kf::common::EkfCovariance;
+using kf::common::EkfMeasurement;
+using kf::common::EkfTrack;
+using kf::common::EkfWorkspace;
+using kf::common::EkfInnovation;
+using kf::common::EkfKalmanGain;
+using kf::common::EkfJacobian;
+using kf::common::EkfInnovationCovariance;
+using kf::common::EkfPredictedMeasurement;
+
+// Stage 1
+bool predict_state(
+    const EkfState& previous,
+    double dt,
+    EkfState& predicted
+);
+
+// Stage 2
+bool predict_covariance(
+    const EkfCovariance& previous,
+    double dt,
+    double acceleration_noise_std,
+    EkfCovariance& predicted
+);
+
+// Stage 3
+bool predict_measurement(
+    const EkfState& predicted,
+    EkfWorkspace& workspace
+);
+
+// Stage 4
+bool calculate_measurement_jacobian(
+    const EkfState& predicted,
+    EkfWorkspace& workspace
+);
+
+// Stage 5
+bool calculate_innovation(
+    const EkfMeasurement& measurement,
+    EkfWorkspace& workspace
+);
+
+// Stage 6
+bool calculate_innovation_covariance(
+    const EkfCovariance& predicted,
+    const EkfMeasurement& measurement,
+    EkfWorkspace& workspace
+);
+
+// Stage 7
+bool calculate_kalman_gain(
+    const EkfCovariance& predicted,
+    EkfWorkspace& workspace
+);
+
+// Stage 8
+bool correct_state(
+    const EkfState& predicted,
+    EkfWorkspace& workspace,
+    EkfState& corrected
+);
+
+// Stage 9
+bool correct_covariance(
+    const EkfCovariance& predicted,
+    const EkfMeasurement& measurement,
+    EkfWorkspace& workspace,
+    EkfCovariance& corrected
+);
+
+// Stage 10
+bool initialize_track(
+    const EkfMeasurement& measurement,
+    const EkfCovariance& initial_covariance,
+    EkfTrack& track
+);
+
+bool original_sequential_step(
+    EkfTrack& track,
+    const EkfMeasurement& measurement,
+    double dt,
+    double acceleration_noise_std
+);
+
+
+// Single-track CPU interface.
+bool original_cpu_step(
+    EkfTrack& track,
+    const EkfMeasurement& measurement,
+    double dt,
+    double acceleration_noise_std
+);
+
+// Transactional multi-track parallel CPU interface.
+bool original_parallel_step(
+    const EkfTrack* input_tracks,
+    const EkfMeasurement* measurements,
+    std::size_t count,
+    double dt,
+    double acceleration_noise_std,
+    EkfTrack* output_tracks
+);
+
+} // namespace kf::ekf::original
+
+
+================================================================================
+FILE: include\ekf\original\ekf_original_gpu.hpp
+================================================================================
+#pragma once
+
+#include "ekf/ekf_types.hpp"
+#include <cstddef>
+#include <cuda_runtime_api.h>
+
+namespace kf::ekf::original {
+
+using kf::common::EkfTrack;
+using kf::common::EkfMeasurement;
+
+struct GpuBatchOptions {
+    double dt = 0.0;
+    double acceleration_noise_std = 0.0;
+};
+
+cudaError_t original_ekf_gpu_batch(
+    const EkfTrack* input,
+    const EkfMeasurement* measurements,
+    EkfTrack* output,
+    std::size_t count,
+    const GpuBatchOptions& options,
+    cudaStream_t stream = nullptr
+);
+
+} // namespace kf::ekf::original
+
+================================================================================
+FILE: include\ekf\original\gpu\ekf_original_gpu_stages.cuh
+================================================================================
+#pragma once
+
+#ifndef __CUDACC__
+#error "This interface must be compiled by NVCC."
+#endif
+
+#include <math.h>
+
+namespace kf::ekf::original::gpu_detail {
+
+struct OriginalEkfGpuWorkspace {
+    double input_x[6]{};
+    double input_A[9]{};
+    double input_C[9]{};
+    double input_D[9]{};
+
+    double measurement_z[3]{};
+    double measurement_R[9]{};
+
+    double predicted_x[6]{};
+    double predicted_A[9]{};
+    double predicted_C[9]{};
+    double predicted_D[9]{};
+
+    double qxy = 0.0;
+    double rxy = 0.0;
+    double range = 0.0;
+
+    double eta_xy = 0.0;
+    double eta_range = 0.0;
+    double eta_xy2 = 0.0;
+    double eta_range2 = 0.0;
+    double eta_range2xy = 0.0;
+
+    double predicted_z[3]{};
+    double H[18]{};
+    double innovation[3]{};
+    double S[9]{};
+    double K[18]{};
+
+    double corrected_x[6]{};
+    double corrected_A[9]{};
+    double corrected_C[9]{};
+    double corrected_D[9]{};
+
+    double dt = 0.0;
+    double acceleration_noise_std = 0.0;
+    int measurement_valid = 0;
+};
+
+__device__ __forceinline__
+bool gpu_finite(double value) noexcept {
+    return isfinite(value) != 0;
+}
+
+__device__ bool original_ekf_gpu_stage_01_state_prediction(
+    OriginalEkfGpuWorkspace* w) noexcept;
+
+__device__ bool original_ekf_gpu_stage_02_covariance_prediction(
+    OriginalEkfGpuWorkspace* w) noexcept;
+
+__device__ bool original_ekf_gpu_stage_03_measurement_prediction(
+    OriginalEkfGpuWorkspace* w) noexcept;
+
+__device__ bool original_ekf_gpu_stage_04_measurement_jacobian(
+    OriginalEkfGpuWorkspace* w) noexcept;
+
+__device__ bool original_ekf_gpu_stage_05_innovation_calculation(
+    OriginalEkfGpuWorkspace* w) noexcept;
+
+__device__ bool original_ekf_gpu_stage_06_innovation_covariance(
+    OriginalEkfGpuWorkspace* w) noexcept;
+
+__device__ bool original_ekf_gpu_stage_07_kalman_gain(
+    OriginalEkfGpuWorkspace* w) noexcept;
+
+__device__ bool original_ekf_gpu_stage_08_state_correction(
+    OriginalEkfGpuWorkspace* w) noexcept;
+
+__device__ bool original_ekf_gpu_stage_09_joseph_covariance_correction(
+    OriginalEkfGpuWorkspace* w) noexcept;
+
+__device__ bool original_ekf_gpu_stage_10_new_track_initialization(
+    const double measurement_z[3],
+    int measurement_valid,
+    const double initial_A[9],
+    const double initial_C[9],
+    const double initial_D[9],
+    double out_x[6],
+    double out_A[9],
+    double out_C[9],
+    double out_D[9]) noexcept;
+
+} // namespace kf::ekf::original::gpu_detail
+
+================================================================================
+FILE: include\ekf\original\steps\step_01_state_prediction.hpp
+================================================================================
+#pragma once
+#include "ekf/original/ekf_original.hpp"
+
+================================================================================
+FILE: include\ekf\original\steps\step_02_covariance_prediction.hpp
+================================================================================
+#pragma once
+#include "ekf/original/ekf_original.hpp"
+
+================================================================================
+FILE: include\ekf\original\steps\step_03_nonlinear_measurement_prediction.hpp
+================================================================================
+#pragma once
+#include "ekf/original/ekf_original.hpp"
+
+================================================================================
+FILE: include\ekf\original\steps\step_04_measurement_jacobian.hpp
+================================================================================
+#pragma once
+#include "ekf/original/ekf_original.hpp"
+
+================================================================================
+FILE: include\ekf\original\steps\step_05_innovation_calculation.hpp
+================================================================================
+#pragma once
+#include "ekf/original/ekf_original.hpp"
+
+================================================================================
+FILE: include\ekf\original\steps\step_06_innovation_covariance.hpp
+================================================================================
+#pragma once
+#include "ekf/original/ekf_original.hpp"
+
+================================================================================
+FILE: include\ekf\original\steps\step_07_kalman_gain.hpp
+================================================================================
+#pragma once
+#include "ekf/original/ekf_original.hpp"
+
+================================================================================
+FILE: include\ekf\original\steps\step_08_state_correction.hpp
+================================================================================
+#pragma once
+#include "ekf/original/ekf_original.hpp"
+
+================================================================================
+FILE: include\ekf\original\steps\step_09_joseph_covariance_correction.hpp
+================================================================================
+#pragma once
+#include "ekf/original/ekf_original.hpp"
+
+================================================================================
+FILE: include\ekf\original\steps\step_10_new_track_initialization.hpp
+================================================================================
+#pragma once
+#include "ekf/original/ekf_original.hpp"
+
+================================================================================
+FILE: include\ekf\upgraded\cpu.hpp
+================================================================================
+#pragma once
+
+#include "ekf/upgraded/cpu/ekf_upgraded_cpu.hpp"
+#include "ekf/upgraded/execution/ekf_execution.hpp"
+#include "ekf/upgraded/execution/ekf_execution_config.hpp"
+
+================================================================================
+FILE: include\ekf\upgraded\cpu\ekf_upgraded_cpu.hpp
+================================================================================
+#pragma once
+
+#include "ekf/upgraded/ekf_upgraded.hpp"
+
+namespace kf::ekf::upgraded::cpu {
+
+bool sequential_step(
+    EkfTrack& track,
+    const EkfMeasurement& measurement,
+    double dt,
+    double acceleration_noise_std
+);
+
+bool parallel_step(
+    const EkfTrack* input_tracks,
+    const EkfMeasurement* measurements,
+    std::size_t count,
+    double dt,
+    double acceleration_noise_std,
+    EkfTrack* output_tracks
+);
+
+}
+
+================================================================================
+FILE: include\ekf\upgraded\detail\ekf_3x3_solve.hpp
+================================================================================
+#pragma once
+
+#include <array>
+#include <cstddef>
+
+namespace kf::ekf::upgraded::detail {
+
+template <typename T>
+inline bool solve3x3(
+    const std::array<T, 9>& input,
+    const std::array<T, 3>& rhs,
+    std::array<T, 3>& solution,
+    T tolerance = T{1e-12}) noexcept {
+
+    T a[3][4] = {
+        {input[0], input[1], input[2], rhs[0]},
+        {input[3], input[4], input[5], rhs[1]},
+        {input[6], input[7], input[8], rhs[2]}
+    };
+
+    for (std::size_t col = 0; col < 3; ++col) {
+        std::size_t pivot = col;
+        for (std::size_t row = col + 1; row < 3; ++row) {
+            if (a[row][col] < T{0} ? -a[row][col] > (a[pivot][col] < T{0} ? -a[pivot][col] : a[pivot][col])
+                                  : a[row][col] > (a[pivot][col] < T{0} ? -a[pivot][col] : a[pivot][col])) {
+                pivot = row;
+            }
+        }
+
+        const T pivot_value = a[pivot][col];
+        const T magnitude = pivot_value < T{0} ? -pivot_value : pivot_value;
+        if (magnitude <= tolerance) return false;
+
+        if (pivot != col) {
+            for (std::size_t j = col; j < 4; ++j) {
+                const T temp = a[col][j];
+                a[col][j] = a[pivot][j];
+                a[pivot][j] = temp;
+            }
+        }
+
+        for (std::size_t j = col + 1; j < 4; ++j)
+            a[col][j] /= a[col][col];
+
+        a[col][col] = T{1};
+
+        for (std::size_t row = 0; row < 3; ++row) {
+            if (row == col) continue;
+            const T factor = a[row][col];
+            for (std::size_t j = col + 1; j < 4; ++j)
+                a[row][j] -= factor * a[col][j];
+            a[row][col] = T{0};
+        }
+    }
+
+    solution = {a[0][3], a[1][3], a[2][3]};
+    return true;
+}
+
+} // namespace kf::ekf::upgraded::detail
+
+================================================================================
+FILE: include\ekf\upgraded\detail\ekf_angle_normalization.hpp
+================================================================================
+#pragma once
+
+#include <cmath>
+
+namespace kf::ekf::upgraded::detail {
+
+template <typename T>
+inline T normalize_angle(T angle) noexcept {
+    using std::atan2;
+    using std::cos;
+    using std::sin;
+    return atan2(sin(angle), cos(angle));
+}
+
+} // namespace kf::ekf::upgraded::detail
+
+================================================================================
+FILE: include\ekf\upgraded\detail\ekf_atomic_tasks.hpp
+================================================================================
+#pragma once
+
+#include <cstddef>
+
+namespace kf::ekf::upgraded::detail {
+
+enum class AtomicOperation : unsigned char {
+    Add,
+    Subtract,
+    Multiply,
+    Divide,
+    SquareRoot,
+    Sine,
+    Cosine,
+    ArcTangent2
+};
+
+struct AtomicTask {
+    AtomicOperation operation{};
+    std::size_t input_a{};
+    std::size_t input_b{};
+    std::size_t output{};
+};
+
+} // namespace kf::ekf::upgraded::detail
+
+================================================================================
+FILE: include\ekf\upgraded\detail\ekf_covariance_blocks.hpp
+================================================================================
+#pragma once
+
+#include <array>
+
+namespace kf::ekf::upgraded::detail {
+
+template <typename T>
+struct CovarianceBlocks3D {
+    std::array<T, 9> A{};
+    std::array<T, 9> C{};
+    std::array<T, 9> D{};
+};
+
+template <typename T>
+inline void symmetrize3(std::array<T, 9>& matrix) noexcept {
+    matrix[1] = matrix[3] = (matrix[1] + matrix[3]) / T{2};
+    matrix[2] = matrix[6] = (matrix[2] + matrix[6]) / T{2};
+    matrix[5] = matrix[7] = (matrix[5] + matrix[7]) / T{2};
+}
+
+} // namespace kf::ekf::upgraded::detail
+
+================================================================================
+FILE: include\ekf\upgraded\detail\ekf_detail.hpp
+================================================================================
+#pragma once
+
+#include "ekf_scalar_ops.hpp"
+#include "ekf_geometry.hpp"
+#include "ekf_jacobian.hpp"
+#include "ekf_covariance_blocks.hpp"
+#include "ekf_3x3_solve.hpp"
+#include "ekf_matrix3_ops.hpp"
+#include "ekf_innovation.hpp"
+#include "ekf_gain.hpp"
+#include "ekf_state_update.hpp"
+#include "ekf_joseph_update.hpp"
+#include "ekf_prediction.hpp"
+#include "ekf_track_initialization.hpp"
+#include "ekf_angle_normalization.hpp"
+#include "ekf_atomic_tasks.hpp"
+
+================================================================================
+FILE: include\ekf\upgraded\detail\ekf_gain.hpp
+================================================================================
+#pragma once
+
+#include <array>
+#include "ekf_3x3_solve.hpp"
+
+namespace kf::ekf::upgraded::detail {
+
+template <typename T>
+inline bool compute_gain_column(
+    const std::array<T, 9>& cross_covariance,
+    const std::array<T, 9>& innovation_covariance,
+    std::size_t column,
+    std::array<T, 3>& result) noexcept {
+
+    const std::array<T, 3> rhs{
+        cross_covariance[column],
+        cross_covariance[3 + column],
+        cross_covariance[6 + column]
+    };
+
+    return solve3x3(innovation_covariance, rhs, result);
+}
+
+} // namespace kf::ekf::upgraded::detail
+
+================================================================================
+FILE: include\ekf\upgraded\detail\ekf_geometry.hpp
+================================================================================
+#pragma once
+
+#include <cmath>
+
+namespace kf::ekf::upgraded::detail {
+
+template <typename T>
+struct SphericalMeasurement {
+    T range{};
+    T azimuth{};
+    T elevation{};
+};
+
+template <typename T>
+inline T squared_distance(T x, T y, T z) noexcept {
+    return x * x + y * y + z * z;
+}
+
+template <typename T>
+inline SphericalMeasurement<T> cartesian_to_spherical(
+    T x, T y, T z) noexcept {
+    const T horizontal_squared = x * x + y * y;
+    const T range_squared = horizontal_squared + z * z;
+
+    using std::atan2;
+    using std::sqrt;
+
+    return {
+        sqrt(range_squared),
+        atan2(y, x),
+        atan2(z, sqrt(horizontal_squared))
+    };
+}
+
+} // namespace kf::ekf::upgraded::detail
+
+================================================================================
+FILE: include\ekf\upgraded\detail\ekf_innovation.hpp
+================================================================================
+#pragma once
+
+#include <array>
+
+namespace kf::ekf::upgraded::detail {
+
+template <typename T>
+inline std::array<T, 3> innovation3(
+    const std::array<T, 3>& measurement,
+    const std::array<T, 3>& prediction) noexcept {
+    return {
+        measurement[0] - prediction[0],
+        measurement[1] - prediction[1],
+        measurement[2] - prediction[2]
+    };
+}
+
+} // namespace kf::ekf::upgraded::detail
+
+================================================================================
+FILE: include\ekf\upgraded\detail\ekf_jacobian.hpp
+================================================================================
+#pragma once
+
+#include <array>
+
+namespace kf::ekf::upgraded::detail {
+
+template <typename T>
+using MeasurementJacobian = std::array<T, 18>;
+
+template <typename T>
+inline MeasurementJacobian<T> make_spherical_jacobian(
+    T x, T y, T z) noexcept {
+    const T r2 = x * x + y * y + z * z;
+    const T q = x * x + y * y;
+
+    MeasurementJacobian<T> h{};
+
+    if (r2 <= T{0} || q <= T{0}) {
+        return h;
+    }
+
+    using std::sqrt;
+    const T r = sqrt(r2);
+    const T q_sqrt = sqrt(q);
+
+    h[0] = x / r;
+    h[1] = y / r;
+    h[2] = z / r;
+
+    h[3] = -y / q;
+    h[4] =  x / q;
+
+    h[6] = -x * z / (r2 * q_sqrt);
+    h[7] = -y * z / (r2 * q_sqrt);
+    h[8] =  q_sqrt / r2;
+
+    return h;
+}
+
+} // namespace kf::ekf::upgraded::detail
+
+================================================================================
+FILE: include\ekf\upgraded\detail\ekf_joseph_update.hpp
+================================================================================
+#pragma once
+
+#include <array>
+#include "ekf_matrix3_ops.hpp"
+
+namespace kf::ekf::upgraded::detail {
+
+template <typename T>
+inline Matrix3<T> joseph_position_covariance3(
+    const Matrix3<T>& identity_minus_kh,
+    const Matrix3<T>& covariance,
+    const Matrix3<T>& gain,
+    const Matrix3<T>& measurement_noise) noexcept {
+
+    const auto left = multiply3(identity_minus_kh, covariance);
+    const auto first = multiply3(left, transpose3(identity_minus_kh));
+    const auto second = multiply3(
+        multiply3(gain, measurement_noise), transpose3(gain));
+
+    auto result = add3(first, second);
+    symmetrize3(result);
+    return result;
+}
+
+} // namespace kf::ekf::upgraded::detail
+
+================================================================================
+FILE: include\ekf\upgraded\detail\ekf_matrix3_ops.hpp
+================================================================================
+#pragma once
+
+#include <array>
+#include <cstddef>
+
+namespace kf::ekf::upgraded::detail {
+
+template <typename T>
+using Matrix3 = std::array<T, 9>;
+
+template <typename T>
+inline Matrix3<T> multiply3(
+    const Matrix3<T>& a, const Matrix3<T>& b) noexcept {
+    Matrix3<T> out{};
+
+    for (std::size_t r = 0; r < 3; ++r)
+        for (std::size_t c = 0; c < 3; ++c)
+            for (std::size_t k = 0; k < 3; ++k)
+                out[r * 3 + c] += a[r * 3 + k] * b[k * 3 + c];
+
+    return out;
+}
+
+template <typename T>
+inline Matrix3<T> transpose3(const Matrix3<T>& a) noexcept {
+    return {
+        a[0], a[3], a[6],
+        a[1], a[4], a[7],
+        a[2], a[5], a[8]
+    };
+}
+
+template <typename T>
+inline Matrix3<T> add3(
+    const Matrix3<T>& a, const Matrix3<T>& b) noexcept {
+    Matrix3<T> out{};
+    for (std::size_t i = 0; i < 9; ++i)
+        out[i] = a[i] + b[i];
+    return out;
+}
+
+} // namespace kf::ekf::upgraded::detail
+
+================================================================================
+FILE: include\ekf\upgraded\detail\ekf_prediction.hpp
+================================================================================
+#pragma once
+
+#include <array>
+
+namespace kf::ekf::upgraded::detail {
+
+template <typename T>
+inline void predict_constant_velocity6(
+    std::array<T, 6>& state, T dt) noexcept {
+    state[0] += dt * state[3];
+    state[1] += dt * state[4];
+    state[2] += dt * state[5];
+}
+
+template <typename T>
+inline void predict_covariance_blocks(
+    std::array<T, 9>& A,
+    std::array<T, 9>& C,
+    const std::array<T, 9>& D,
+    T dt) noexcept {
+
+    const T dt2 = dt * dt;
+
+    for (std::size_t i = 0; i < 9; ++i) {
+        A[i] += dt * (C[i] + C[(i % 3) * 3 + i / 3]) + dt2 * D[i];
+        C[i] += dt * D[i];
+    }
+}
+
+} // namespace kf::ekf::upgraded::detail
+
+================================================================================
+FILE: include\ekf\upgraded\detail\ekf_scalar_ops.hpp
+================================================================================
+#pragma once
+
+#include <cmath>
+
+namespace kf::ekf::upgraded::detail {
+
+template <typename T>
+inline T square(T value) noexcept {
+    return value * value;
+}
+
+template <typename T>
+inline T reciprocal(T value) noexcept {
+    return T{1} / value;
+}
+
+template <typename T>
+inline T fused_sum(T a, T b, T c) noexcept {
+    return (a + b) + c;
+}
+
+template <typename T>
+inline T clamp_nonnegative(T value) noexcept {
+    return value < T{0} ? T{0} : value;
+}
+
+} // namespace kf::ekf::upgraded::detail
+
+================================================================================
+FILE: include\ekf\upgraded\detail\ekf_state_update.hpp
+================================================================================
+#pragma once
+
+#include <array>
+
+namespace kf::ekf::upgraded::detail {
+
+template <typename T>
+inline void correct_state6(
+    std::array<T, 6>& state,
+    const std::array<T, 18>& gain,
+    const std::array<T, 3>& innovation) noexcept {
+
+    for (std::size_t r = 0; r < 6; ++r) {
+        T correction = T{0};
+        for (std::size_t c = 0; c < 3; ++c)
+            correction += gain[r * 3 + c] * innovation[c];
+        state[r] += correction;
+    }
+}
+
+} // namespace kf::ekf::upgraded::detail
+
+================================================================================
+FILE: include\ekf\upgraded\detail\ekf_track_initialization.hpp
+================================================================================
+#pragma once
+
+#include <array>
+
+namespace kf::ekf::upgraded::detail {
+
+template <typename T>
+struct InitialTrack6 {
+    std::array<T, 6> state{};
+    std::array<T, 9> position_covariance{};
+    std::array<T, 9> velocity_covariance{};
+};
+
+template <typename T>
+inline InitialTrack6<T> initialize_track6(
+    T x, T y, T z, T position_variance, T velocity_variance) noexcept {
+
+    InitialTrack6<T> track{};
+    track.state = {x, y, z, T{0}, T{0}, T{0}};
+
+    for (std::size_t i = 0; i < 3; ++i) {
+        track.position_covariance[i * 3 + i] = position_variance;
+        track.velocity_covariance[i * 3 + i] = velocity_variance;
+    }
+
+    return track;
+}
+
+} // namespace kf::ekf::upgraded::detail
+
+================================================================================
+FILE: include\ekf\upgraded\ekf_upgraded.hpp
+================================================================================
+#pragma once
+
+#include "ekf/upgraded/ekf_upgraded_types.hpp"
+#include "ekf/upgraded/ekf_upgraded_workspace.hpp"
+#include "ekf/upgraded/steps/step_01_state_prediction.hpp"
+#include "ekf/upgraded/steps/step_02_covariance_prediction.hpp"
+#include "ekf/upgraded/steps/step_03_nonlinear_measurement_prediction.hpp"
+#include "ekf/upgraded/steps/step_04_measurement_jacobian.hpp"
+#include "ekf/upgraded/steps/step_05_innovation_calculation.hpp"
+#include "ekf/upgraded/steps/step_06_innovation_covariance.hpp"
+#include "ekf/upgraded/steps/step_07_kalman_gain.hpp"
+#include "ekf/upgraded/steps/step_08_state_correction.hpp"
+#include "ekf/upgraded/steps/step_09_joseph_covariance_correction.hpp"
+#include "ekf/upgraded/steps/step_10_new_track_initialization.hpp"
+#include <cstddef>
+
+namespace kf::ekf::upgraded {
+
+bool update(const Track& input, const Measurement& measurement, const Parameters& params, Track& output) noexcept;
+
+bool upgraded_sequential_step(Track& track, const Measurement& measurement, const Parameters& params) noexcept;
+
+bool upgraded_parallel_step(
+    const Track* input_tracks,
+    const Measurement* measurements,
+    std::size_t count,
+    const Parameters& params,
+    Track* output_tracks) noexcept;
+
+} // namespace kf::ekf::upgraded
+
+================================================================================
+FILE: include\ekf\upgraded\ekf_upgraded_all.hpp
+================================================================================
+#pragma once
+
+#include "ekf/upgraded/ekf_upgraded.hpp"
+#include "ekf/upgraded/ekf_upgraded_solver.hpp"
+#include "ekf/upgraded/ekf_upgraded_workspace.hpp"
+#include "ekf/upgraded/ekf_upgraded_steps.hpp"
+#include "ekf/upgraded/cpu.hpp"
+
+================================================================================
+FILE: include\ekf\upgraded\ekf_upgraded_gpu.hpp
+================================================================================
+#pragma once
+
+#include "ekf/upgraded/ekf_upgraded_types.hpp"
+#include <vector>
+
+namespace kf::ekf::upgraded {
+
+bool upgraded_cuda_available() noexcept;
+
+bool upgraded_batch_cuda(
+    const std::vector<Track>& input,
+    const std::vector<Measurement>& measurements,
+    const Parameters& parameters,
+    std::vector<Track>& output,
+    double* kernel_ms = nullptr
+);
+
+} // namespace kf::ekf::upgraded
+
+================================================================================
+FILE: include\ekf\upgraded\ekf_upgraded_solver.hpp
+================================================================================
+#pragma once
+
+#include "ekf/ekf_types.hpp"
+
+namespace kf::ekf::upgraded {
+
+enum class GainSolverMethod {
+    Identity,
+    Diagonal,
+    BlockDiagonal,
+    Triangular,
+    Cholesky,
+    GeneralPivoted
+};
+
+struct GainSolverResult {
+    GainSolverMethod method = GainSolverMethod::GeneralPivoted;
+    bool success = false;
+};
+
+}
+
+================================================================================
+FILE: include\ekf\upgraded\ekf_upgraded_steps.hpp
+================================================================================
+#pragma once
+
+#include "ekf/upgraded/ekf_upgraded.hpp"
+
+namespace kf::ekf::upgraded {
+
+inline constexpr unsigned int upgraded_stage_count = 10;
+
+}
+
+================================================================================
+FILE: include\ekf\upgraded\ekf_upgraded_types.hpp
+================================================================================
+#pragma once
+
+#include "ekf/ekf_types.hpp"
+
+namespace kf::ekf::upgraded {
+
+using State = kf::common::EkfState;
+using Covariance = kf::common::EkfCovariance;
+using Measurement = kf::common::EkfMeasurement;
+using PredictedMeasurement = kf::common::EkfPredictedMeasurement;
+using MeasurementJacobian = kf::common::EkfJacobian;
+using Innovation = kf::common::EkfInnovation;
+using InnovationCovariance = kf::common::EkfInnovationCovariance;
+using KalmanGain = kf::common::EkfKalmanGain;
+using Track = kf::common::EkfTrack;
+using Matrix3 = kf::common::EkfMatrix3;
+
+struct Parameters {
+    double dt = 0.1;
+    double acceleration_noise_std = 1.0;
+};
+
+struct InitializationParameters {
+    Covariance initial_covariance{};
+};
+
+} // namespace kf::ekf::upgraded
+
+================================================================================
+FILE: include\ekf\upgraded\ekf_upgraded_workspace.hpp
+================================================================================
+#pragma once
+
+#include "ekf/upgraded/ekf_upgraded_types.hpp"
+
+namespace kf::ekf::upgraded {
+
+struct Workspace {
+    double dt2 = 0.0;
+    double dt3 = 0.0;
+    double dt4 = 0.0;
+
+    double qxy = 0.0;
+    double rxy = 0.0;
+    double range = 0.0;
+
+    double eta_xy = 0.0;
+    double eta_range = 0.0;
+    double eta_xy2 = 0.0;
+    double eta_range2 = 0.0;
+    double eta_range2xy = 0.0;
+
+    State predicted_state{};
+    Covariance predicted_covariance{};
+    PredictedMeasurement measurement_prediction{};
+    MeasurementJacobian jacobian{};
+    Innovation innovation{};
+    InnovationCovariance innovation_covariance{};
+    KalmanGain gain{};
+};
+
+} // namespace kf::ekf::upgraded
+
+================================================================================
+FILE: include\ekf\upgraded\execution\ekf_execution.hpp
+================================================================================
+#pragma once
+
+#include "ekf/upgraded/cpu/ekf_upgraded_cpu.hpp"
+#include "ekf/upgraded/execution/ekf_execution_config.hpp"
+
+namespace kf::ekf::upgraded::execution {
+
+bool execute(
+    const EkfTrack* input_tracks,
+    const EkfMeasurement* measurements,
+    std::size_t count,
+    double dt,
+    double acceleration_noise_std,
+    EkfTrack* output_tracks,
+    const ExecutionConfig& config
+);
+
+}
+
+================================================================================
+FILE: include\ekf\upgraded\execution\ekf_execution_config.hpp
+================================================================================
+#pragma once
+
+#include <cstddef>
+
+namespace kf::ekf::upgraded::execution {
+
+enum class ExecutionMode {
+    Sequential,
+    OpenMP
+};
+
+struct ExecutionConfig {
+    ExecutionMode mode = ExecutionMode::Sequential;
+    std::size_t minimum_parallel_tracks = 256;
+    int thread_count = 0;
+};
+
+}
+
+================================================================================
+FILE: include\ekf\upgraded\gpu\ekf_upgraded_gpu_stages.cuh
+================================================================================
+#pragma once
+
+#ifndef __CUDACC__
+#error "This interface must be compiled by NVCC."
+#endif
+
+#include <math.h>
+
+namespace kf::ekf::upgraded::gpu_detail {
+
+struct UpgradedEkfGpuWorkspace {
+    double input_x[6]{};
+    double input_A[9]{};
+    double input_C[9]{};
+    double input_D[9]{};
+
+    double measurement_z[3]{};
+    double measurement_R[9]{};
+
+    double predicted_x[6]{};
+    double predicted_A[9]{};
+    double predicted_C[9]{};
+    double predicted_D[9]{};
+
+    double qxy = 0.0;
+    double rxy = 0.0;
+    double range = 0.0;
+
+    double predicted_z[3]{};
+    double H[18]{};
+    double innovation[3]{};
+    double S[9]{};
+    double K[18]{};
+
+    double corrected_x[6]{};
+    double corrected_A[9]{};
+    double corrected_C[9]{};
+    double corrected_D[9]{};
+
+    double dt = 0.0;
+    double acceleration_noise_std = 0.0;
+    int measurement_valid = 0;
+};
+
+__device__ __forceinline__ bool gpu_finite(double v) noexcept { return isfinite(v) != 0; }
+
+__device__ bool upgraded_ekf_gpu_stage_01_state_prediction(UpgradedEkfGpuWorkspace* w) noexcept;
+__device__ bool upgraded_ekf_gpu_stage_02_covariance_prediction(UpgradedEkfGpuWorkspace* w) noexcept;
+__device__ bool upgraded_ekf_gpu_stage_03_measurement_prediction(UpgradedEkfGpuWorkspace* w) noexcept;
+__device__ bool upgraded_ekf_gpu_stage_04_measurement_jacobian(UpgradedEkfGpuWorkspace* w) noexcept;
+__device__ bool upgraded_ekf_gpu_stage_05_innovation_calculation(UpgradedEkfGpuWorkspace* w) noexcept;
+__device__ bool upgraded_ekf_gpu_stage_06_innovation_covariance(UpgradedEkfGpuWorkspace* w) noexcept;
+__device__ bool upgraded_ekf_gpu_stage_07_kalman_gain(UpgradedEkfGpuWorkspace* w) noexcept;
+__device__ bool upgraded_ekf_gpu_stage_08_state_correction(UpgradedEkfGpuWorkspace* w) noexcept;
+__device__ bool upgraded_ekf_gpu_stage_09_joseph_covariance_correction(UpgradedEkfGpuWorkspace* w) noexcept;
+__device__ bool upgraded_ekf_gpu_stage_10_new_track_initialization(
+    const double measurement_z[3], int measurement_valid,
+    const double initial_A[9], const double initial_C[9], const double initial_D[9],
+    double out_x[6], double out_A[9], double out_C[9], double out_D[9]) noexcept;
+
+} // namespace kf::ekf::upgraded::gpu_detail
+
+================================================================================
+FILE: include\ekf\upgraded\steps\step_01_state_prediction.hpp
+================================================================================
+#pragma once
+#include "ekf/upgraded/ekf_upgraded_types.hpp"
+namespace kf::ekf::upgraded {
+bool predict_state(const State& input_state, double dt, State& predicted_state) noexcept;
+}
+
+================================================================================
+FILE: include\ekf\upgraded\steps\step_02_covariance_prediction.hpp
+================================================================================
+#pragma once
+#include "ekf/upgraded/ekf_upgraded_types.hpp"
+namespace kf::ekf::upgraded {
+bool predict_covariance(const Covariance& input_covariance, double dt, double acceleration_noise_std, Covariance& predicted_covariance) noexcept;
+}
+
+================================================================================
+FILE: include\ekf\upgraded\steps\step_03_nonlinear_measurement_prediction.hpp
+================================================================================
+#pragma once
+#include "ekf/upgraded/ekf_upgraded_types.hpp"
+namespace kf::ekf::upgraded {
+bool predict_measurement(const State& predicted_state, PredictedMeasurement& predicted_measurement, double* out_qxy = nullptr, double* out_rxy = nullptr, double* out_range = nullptr) noexcept;
+}
+
+================================================================================
+FILE: include\ekf\upgraded\steps\step_04_measurement_jacobian.hpp
+================================================================================
+#pragma once
+#include "ekf/upgraded/ekf_upgraded_types.hpp"
+namespace kf::ekf::upgraded {
+bool compute_measurement_jacobian(const State& predicted_state, double rxy, double range, MeasurementJacobian& jacobian) noexcept;
+}
+
+================================================================================
+FILE: include\ekf\upgraded\steps\step_05_innovation_calculation.hpp
+================================================================================
+#pragma once
+#include "ekf/upgraded/ekf_upgraded_types.hpp"
+namespace kf::ekf::upgraded {
+bool calculate_innovation(const Measurement& measurement, const PredictedMeasurement& predicted_measurement, Innovation& innovation) noexcept;
+}
+
+================================================================================
+FILE: include\ekf\upgraded\steps\step_06_innovation_covariance.hpp
+================================================================================
+#pragma once
+#include "ekf/upgraded/ekf_upgraded_types.hpp"
+namespace kf::ekf::upgraded {
+bool calculate_innovation_covariance(const Covariance& predicted_covariance, const MeasurementJacobian& jacobian, const Matrix3& measurement_R, InnovationCovariance& innovation_covariance) noexcept;
+}
+
+================================================================================
+FILE: include\ekf\upgraded\steps\step_07_kalman_gain.hpp
+================================================================================
+#pragma once
+#include "ekf/upgraded/ekf_upgraded_types.hpp"
+namespace kf::ekf::upgraded {
+bool calculate_kalman_gain(const Covariance& predicted_covariance, const MeasurementJacobian& jacobian, const InnovationCovariance& innovation_covariance, KalmanGain& gain) noexcept;
+}
+
+================================================================================
+FILE: include\ekf\upgraded\steps\step_08_state_correction.hpp
+================================================================================
+#pragma once
+#include "ekf/upgraded/ekf_upgraded_types.hpp"
+namespace kf::ekf::upgraded {
+bool correct_state(const State& predicted_state, const KalmanGain& gain, const Innovation& innovation, State& corrected_state) noexcept;
+}
+
+================================================================================
+FILE: include\ekf\upgraded\steps\step_09_joseph_covariance_correction.hpp
+================================================================================
+#pragma once
+#include "ekf/upgraded/ekf_upgraded_types.hpp"
+namespace kf::ekf::upgraded {
+bool correct_covariance_joseph(const Covariance& predicted_covariance, const KalmanGain& gain, const MeasurementJacobian& jacobian, const Matrix3& measurement_R, Covariance& corrected_covariance) noexcept;
+}
+
+================================================================================
+FILE: include\ekf\upgraded\steps\step_10_new_track_initialization.hpp
+================================================================================
+#pragma once
+#include "ekf/upgraded/ekf_upgraded_types.hpp"
+namespace kf::ekf::upgraded {
+bool initialize_new_track(const Measurement& measurement, const InitializationParameters& parameters, State& initial_state, Covariance& initial_covariance) noexcept;
+}
+
+================================================================================
+FILE: src\ekf\original\cpu\ekf_original_cpu.cpp
+================================================================================
+#include "ekf/original/ekf_original.hpp"
+
+namespace kf::ekf::original {
+
+bool original_cpu_step(
+    EkfTrack& track,
+    const EkfMeasurement& measurement,
+    double dt,
+    double acceleration_noise_std)
+{
+    return original_sequential_step(
+        track,
+        measurement,
+        dt,
+        acceleration_noise_std
+    );
+}
+
+} // namespace kf::ekf::original
+
+================================================================================
+FILE: src\ekf\original\cpu\ekf_original_cpu_parallel.cpp
+================================================================================
+#include "ekf/original/ekf_original.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <vector>
+
+#ifdef _OPENMP
+#include <omp.h>
+#endif
+
+namespace kf::ekf::original {
+
+bool original_parallel_step(
+    const EkfTrack* input_tracks,
+    const EkfMeasurement* measurements,
+    std::size_t count,
+    double dt,
+    double acceleration_noise_std,
+    EkfTrack* output_tracks)
+{
+    if (count == 0)
+        return true;
+
+    if (!input_tracks || !measurements || !output_tracks)
+        return false;
+
+    // Stage all outputs privately. Caller output is committed only
+    // after every independent track has completed successfully.
+    std::vector<EkfTrack> staged(input_tracks, input_tracks + count);
+    std::vector<unsigned char> success(count, 0);
+
+    #pragma omp parallel for schedule(static)
+    for (std::ptrdiff_t i = 0;
+         i < static_cast<std::ptrdiff_t>(count);
+         ++i)
+    {
+        EkfTrack local = staged[static_cast<std::size_t>(i)];
+
+        const bool completed = original_sequential_step(
+            local,
+            measurements[i],
+            dt,
+            acceleration_noise_std
+        );
+
+        if (completed) {
+            staged[static_cast<std::size_t>(i)] = local;
+            success[static_cast<std::size_t>(i)] = 1;
+        }
+    }
+
+    for (unsigned char value : success) {
+        if (value == 0)
+            return false;
+    }
+
+    std::copy(
+        staged.begin(),
+        staged.end(),
+        output_tracks
+    );
+
+    return true;
+}
+
+} // namespace kf::ekf::original
+
+================================================================================
+FILE: src\ekf\original\cpu\ekf_original_cpu_sequential.cpp
+================================================================================
+#include "ekf/original/ekf_original.hpp"
+
+namespace kf::ekf::original {
+
+bool original_sequential_step(
+    EkfTrack& track,
+    const EkfMeasurement& measurement,
+    double dt,
+    double acceleration_noise_std)
+{
+    if (!measurement.valid)
+        return false;
+
+    // Work on local copies so a failed stage cannot partially
+    // modify the caller's track.
+    EkfState predicted_state{};
+    EkfCovariance predicted_covariance{};
+    EkfWorkspace workspace{};
+
+    if (!predict_state(track.state, dt, predicted_state))
+        return false;
+
+    if (!predict_covariance(
+            track.covariance,
+            dt,
+            acceleration_noise_std,
+            predicted_covariance))
+        return false;
+
+    if (!predict_measurement(predicted_state, workspace))
+        return false;
+
+    if (!calculate_measurement_jacobian(
+            predicted_state, workspace))
+        return false;
+
+    if (!calculate_innovation(measurement, workspace))
+        return false;
+
+    if (!calculate_innovation_covariance(
+            predicted_covariance, measurement, workspace))
+        return false;
+
+    if (!calculate_kalman_gain(
+            predicted_covariance, workspace))
+        return false;
+
+    EkfState corrected_state{};
+    EkfCovariance corrected_covariance{};
+
+    if (!correct_state(
+            predicted_state, workspace, corrected_state))
+        return false;
+
+    if (!correct_covariance(
+            predicted_covariance,
+            measurement,
+            workspace,
+            corrected_covariance))
+        return false;
+
+    track.state = corrected_state;
+    track.covariance = corrected_covariance;
+    return true;
+}
+
+} // namespace kf::ekf::original
+
+================================================================================
+FILE: src\ekf\original\cpu\steps\step_01_state_prediction.cpp
+================================================================================
+#include "ekf/original/ekf_original.hpp"
+
+#include <cmath>
+
+namespace kf::ekf::original {
+
+bool predict_state(
+    const EkfState& previous,
+    double dt,
+    EkfState& predicted)
+{
+    if (!std::isfinite(dt) || dt < 0.0)
+        return false;
+
+    for (double v : previous.value)
+        if (!std::isfinite(v))
+            return false;
+
+    EkfState result{};
+
+    result.value[0] = previous.value[0] + dt * previous.value[3];
+    result.value[1] = previous.value[1] + dt * previous.value[4];
+    result.value[2] = previous.value[2] + dt * previous.value[5];
+
+    result.value[3] = previous.value[3];
+    result.value[4] = previous.value[4];
+    result.value[5] = previous.value[5];
+
+    for (double v : result.value)
+        if (!std::isfinite(v))
+            return false;
+
+    predicted = result;
+    return true;
+}
+
+} // namespace kf::ekf::original
+
+================================================================================
+FILE: src\ekf\original\cpu\steps\step_02_covariance_prediction.cpp
+================================================================================
+#include "ekf/original/ekf_original.hpp"
+
+#include <cmath>
+
+namespace kf::ekf::original {
+
+bool predict_covariance(
+    const EkfCovariance& previous,
+    double dt,
+    double acceleration_noise_std,
+    EkfCovariance& predicted)
+{
+    if (!std::isfinite(dt) ||
+        !std::isfinite(acceleration_noise_std) ||
+        dt < 0.0 ||
+        acceleration_noise_std < 0.0)
+        return false;
+
+    const double dt2 = dt * dt;
+    const double dt3 = dt2 * dt;
+    const double dt4 = dt3 * dt;
+
+    const double sigma2 =
+        acceleration_noise_std * acceleration_noise_std;
+
+    const double qpp = sigma2 * dt4 / 4.0;
+    const double qpv = sigma2 * dt3 / 2.0;
+    const double qvv = sigma2 * dt2;
+
+    EkfCovariance result{};
+
+    // Position covariance A:
+    // A- = A + dt(C + C') + dtÂ²D + qpp I
+
+    for (int a = 0; a < 3; ++a) {
+        for (int b = a; b < 3; ++b) {
+            const int index = a * 3 + b;
+            const int transpose_index = b * 3 + a;
+
+            double value =
+                previous.A[index]
+                + dt * previous.C[index]
+                + dt * previous.C[transpose_index]
+                + dt2 * previous.D[index];
+
+            if (a == b)
+                value += qpp;
+
+            result.A[index] = value;
+            result.A[b * 3 + a] = value;
+        }
+    }
+
+    // Position-velocity covariance:
+    // C- = C + dtD + qpv I
+
+    for (int a = 0; a < 3; ++a) {
+        for (int b = 0; b < 3; ++b) {
+            const int index = a * 3 + b;
+
+            result.C[index] =
+                previous.C[index] +
+                dt * previous.D[index];
+
+            if (a == b)
+                result.C[index] += qpv;
+        }
+    }
+
+    // Velocity covariance:
+    // D- = D + qvv I
+
+    for (int a = 0; a < 3; ++a) {
+        for (int b = a; b < 3; ++b) {
+            const int index = a * 3 + b;
+
+            double value = previous.D[index];
+
+            if (a == b)
+                value += qvv;
+
+            result.D[index] = value;
+            result.D[b * 3 + a] = value;
+        }
+    }
+
+    for (double v : result.A)
+        if (!std::isfinite(v)) return false;
+
+    for (double v : result.C)
+        if (!std::isfinite(v)) return false;
+
+    for (double v : result.D)
+        if (!std::isfinite(v)) return false;
+
+    predicted = result;
+    return true;
+}
+
+} // namespace kf::ekf::original
+
+================================================================================
+FILE: src\ekf\original\cpu\steps\step_03_nonlinear_measurement_prediction.cpp
+================================================================================
+#include "ekf/original/ekf_original.hpp"
+
+#include <cmath>
+
+namespace kf::ekf::original {
+
+bool predict_measurement(
+    const EkfState& predicted,
+    EkfWorkspace& workspace)
+{
+    const double x = predicted.value[0];
+    const double y = predicted.value[1];
+    const double z = predicted.value[2];
+
+    if (!std::isfinite(x) ||
+        !std::isfinite(y) ||
+        !std::isfinite(z))
+        return false;
+
+    // Reuse horizontal squared distance.
+    const double qxy = x * x + y * y;
+
+    if (!(qxy > 0.0) || !std::isfinite(qxy))
+        return false;
+
+    const double rxy = std::sqrt(qxy);
+    const double range = std::sqrt(qxy + z * z);
+
+    if (!(rxy > 0.0) ||
+        !(range > 0.0) ||
+        !std::isfinite(range))
+        return false;
+
+    const double azimuth = std::atan2(y, x);
+    const double elevation = std::atan2(z, rxy);
+
+    EkfPredictedMeasurement measurement{};
+
+    measurement.value[0] = range;
+    measurement.value[1] = azimuth;
+    measurement.value[2] = elevation;
+
+    workspace.qxy = qxy;
+    workspace.rxy = rxy;
+    workspace.range = range;
+    workspace.predicted_measurement = measurement;
+
+    return true;
+}
+
+} // namespace kf::ekf::original
+
+================================================================================
+FILE: src\ekf\original\cpu\steps\step_04_measurement_jacobian.cpp
+================================================================================
+#include "ekf/original/ekf_original.hpp"
+
+#include <cmath>
+
+namespace kf::ekf::original {
+
+bool calculate_measurement_jacobian(
+    const EkfState& predicted,
+    EkfWorkspace& workspace)
+{
+    const double x = predicted.value[0];
+    const double y = predicted.value[1];
+    const double z = predicted.value[2];
+
+    const double rxy = workspace.rxy;
+    const double range = workspace.range;
+
+    if (!(rxy > 0.0) ||
+        !(range > 0.0) ||
+        !std::isfinite(rxy) ||
+        !std::isfinite(range))
+        return false;
+
+    // Calculate reciprocal values once and reuse.
+    const double eta_xy = 1.0 / rxy;
+    const double eta_range = 1.0 / range;
+
+    const double eta_xy2 = eta_xy * eta_xy;
+    const double eta_range2 = eta_range * eta_range;
+    const double eta_range2xy = eta_range2 * eta_xy;
+
+    EkfJacobian H{};
+
+    // Range derivatives.
+    H[0] = x * eta_range;
+    H[1] = y * eta_range;
+    H[2] = z * eta_range;
+
+    // Azimuth derivatives.
+    H[6] = (-y) * eta_xy2;
+    H[7] = x * eta_xy2;
+    H[8] = 0.0;
+
+    // Elevation derivatives.
+    H[12] = (-x * z) * eta_range2xy;
+    H[13] = (-y * z) * eta_range2xy;
+    H[14] = rxy * eta_range2;
+
+    // Velocity columns remain zero.
+    for (double value : H)
+        if (!std::isfinite(value))
+            return false;
+
+    workspace.eta_xy = eta_xy;
+    workspace.eta_range = eta_range;
+    workspace.eta_xy2 = eta_xy2;
+    workspace.eta_range2 = eta_range2;
+    workspace.eta_range2xy = eta_range2xy;
+    workspace.H = H;
+
+    return true;
+}
+
+} // namespace kf::ekf::original
+
+================================================================================
+FILE: src\ekf\original\cpu\steps\step_05_innovation_calculation.cpp
+================================================================================
+#include "ekf/original/ekf_original.hpp"
+#include <cmath>
+
+namespace kf::ekf::original {
+
+bool calculate_innovation(
+    const EkfMeasurement& measurement,
+    EkfWorkspace& workspace)
+{
+    if (!measurement.valid)
+        return false;
+
+    EkfInnovation result{};
+
+    for (int i = 0; i < 3; ++i) {
+        const double measured = measurement.value[i];
+        const double predicted =
+            workspace.predicted_measurement.value[i];
+
+        if (!std::isfinite(measured) ||
+            !std::isfinite(predicted))
+            return false;
+
+        result.value[i] = measured - predicted;
+    }
+
+    constexpr double TWO_PI =
+        6.283185307179586476925286766559;
+
+    result.value[1] = std::remainder(result.value[1], TWO_PI);
+
+    for (double v : result.value)
+        if (!std::isfinite(v))
+            return false;
+
+    workspace.innovation = result;
+    return true;
+}
+
+} // namespace kf::ekf::original
+
+================================================================================
+FILE: src\ekf\original\cpu\steps\step_06_innovation_covariance.cpp
+================================================================================
+#include "ekf/original/ekf_original.hpp"
+#include <cmath>
+
+namespace kf::ekf::original {
+
+bool calculate_innovation_covariance(
+    const EkfCovariance& predicted,
+    const EkfMeasurement& measurement,
+    EkfWorkspace& workspace)
+{
+    if (!measurement.valid)
+        return false;
+
+    EkfInnovationCovariance result{};
+
+    // H is 3x6. Its velocity columns are zero.
+    // Thus H P H' depends only on the position block A.
+    for (int r = 0; r < 3; ++r) {
+        for (int c = 0; c < 3; ++c) {
+            double value = measurement.R[r * 3 + c];
+
+            for (int i = 0; i < 3; ++i) {
+                for (int j = 0; j < 3; ++j) {
+                    value +=
+                        workspace.H[r * 6 + i] *
+                        predicted.A[i * 3 + j] *
+                        workspace.H[c * 6 + j];
+                }
+            }
+
+            if (!std::isfinite(value))
+                return false;
+
+            result.S[r * 3 + c] = value;
+        }
+    }
+
+    // Enforce symmetry against floating-point round-off.
+    for (int r = 0; r < 3; ++r) {
+        for (int c = r + 1; c < 3; ++c) {
+            const double v = 0.5 *
+                (result.S[r * 3 + c] + result.S[c * 3 + r]);
+
+            result.S[r * 3 + c] = v;
+            result.S[c * 3 + r] = v;
+        }
+    }
+
+    workspace.innovation_covariance = result;
+    return true;
+}
+
+} // namespace kf::ekf::original
+
+================================================================================
+FILE: src\ekf\original\cpu\steps\step_07_kalman_gain.cpp
+================================================================================
+#include "ekf/original/ekf_original.hpp"
+#include <algorithm>
+#include <cmath>
+
+namespace kf::ekf::original {
+
+bool calculate_kalman_gain(
+    const EkfCovariance& predicted,
+    EkfWorkspace& workspace)
+{
+    // Pivoted Gauss-Jordan inverse of S (3x3).
+    double aug[3][6]{};
+
+    for (int r = 0; r < 3; ++r) {
+        for (int c = 0; c < 3; ++c)
+            aug[r][c] = workspace.innovation_covariance.S[r * 3 + c];
+        aug[r][r + 3] = 1.0;
+    }
+
+    for (int p = 0; p < 3; ++p) {
+        int pivot_row = p;
+        double largest = std::abs(aug[p][p]);
+
+        for (int r = p + 1; r < 3; ++r) {
+            const double candidate = std::abs(aug[r][p]);
+            if (candidate > largest) {
+                largest = candidate;
+                pivot_row = r;
+            }
+        }
+
+        if (!std::isfinite(largest) || largest <= 1.0e-14)
+            return false;
+
+        if (pivot_row != p) {
+            for (int c = 0; c < 6; ++c)
+                std::swap(aug[p][c], aug[pivot_row][c]);
+        }
+
+        const double divisor = aug[p][p];
+        for (int c = 0; c < 6; ++c)
+            aug[p][c] /= divisor;
+
+        for (int r = 0; r < 3; ++r) {
+            if (r == p)
+                continue;
+
+            const double factor = aug[r][p];
+            for (int c = 0; c < 6; ++c)
+                aug[r][c] -= factor * aug[p][c];
+        }
+    }
+
+    double invS[9]{};
+    for (int r = 0; r < 3; ++r) {
+        for (int c = 0; c < 3; ++c) {
+            invS[r * 3 + c] = aug[r][c + 3];
+            if (!std::isfinite(invS[r * 3 + c]))
+                return false;
+        }
+    }
+
+    // P H': P = [A C; C' D], H = [Hpos 0].
+    double pht[18]{};
+
+    for (int i = 0; i < 6; ++i) {
+        for (int m = 0; m < 3; ++m) {
+            double sum = 0.0;
+
+            for (int j = 0; j < 3; ++j) {
+                double p_ij;
+
+                if (i < 3) {
+                    p_ij = predicted.A[i * 3 + j];
+                } else {
+                    // Lower-left block of P is C transpose.
+                    p_ij = predicted.C[j * 3 + (i - 3)];
+                }
+
+                sum += p_ij * workspace.H[m * 6 + j];
+            }
+
+            pht[i * 3 + m] = sum;
+        }
+    }
+
+    EkfKalmanGain result{};
+
+    // K = (P H') S^-1.
+    for (int i = 0; i < 6; ++i) {
+        for (int j = 0; j < 3; ++j) {
+            double sum = 0.0;
+
+            for (int k = 0; k < 3; ++k)
+                sum += pht[i * 3 + k] * invS[k * 3 + j];
+
+            if (!std::isfinite(sum))
+                return false;
+
+            result.K[i * 3 + j] = sum;
+        }
+    }
+
+    workspace.gain = result;
+    return true;
+}
+
+} // namespace kf::ekf::original
+
+================================================================================
+FILE: src\ekf\original\cpu\steps\step_08_state_correction.cpp
+================================================================================
+#include "ekf/original/ekf_original.hpp"
+#include <cmath>
+
+namespace kf::ekf::original {
+
+bool correct_state(
+    const EkfState& predicted,
+    EkfWorkspace& workspace,
+    EkfState& corrected)
+{
+    EkfState result = predicted;
+
+    for (int i = 0; i < 6; ++i) {
+        double correction = 0.0;
+
+        for (int j = 0; j < 3; ++j) {
+            correction +=
+                workspace.gain.K[i * 3 + j] *
+                workspace.innovation.value[j];
+        }
+
+        result.value[i] += correction;
+
+        if (!std::isfinite(result.value[i]))
+            return false;
+    }
+
+    corrected = result;
+    return true;
+}
+
+} // namespace kf::ekf::original
+
+================================================================================
+FILE: src\ekf\original\cpu\steps\step_09_joseph_covariance_correction.cpp
+================================================================================
+#include "ekf/original/ekf_original.hpp"
+#include <cmath>
+
+namespace kf::ekf::original {
+
+bool correct_covariance(
+    const EkfCovariance& predicted,
+    const EkfMeasurement& measurement,
+    EkfWorkspace& workspace,
+    EkfCovariance& corrected)
+{
+    if (!measurement.valid)
+        return false;
+
+    double P[36]{};
+    double KH[36]{};
+    double M[36]{};
+    double MP[36]{};
+    double joseph_left[36]{};
+    double KR[18]{};
+    double joseph_noise[36]{};
+    double result[36]{};
+
+    // Expand the block covariance into a full 6x6 matrix.
+    for (int r = 0; r < 6; ++r) {
+        for (int c = 0; c < 6; ++c) {
+            if (r < 3 && c < 3)
+                P[r * 6 + c] = predicted.A[r * 3 + c];
+            else if (r < 3 && c >= 3)
+                P[r * 6 + c] = predicted.C[r * 3 + (c - 3)];
+            else if (r >= 3 && c < 3)
+                P[r * 6 + c] = predicted.C[c * 3 + (r - 3)];
+            else
+                P[r * 6 + c] = predicted.D[(r - 3) * 3 + (c - 3)];
+        }
+    }
+
+    // M = I - K H.
+    for (int r = 0; r < 6; ++r) {
+        for (int c = 0; c < 6; ++c) {
+            double value = (r == c) ? 1.0 : 0.0;
+
+            for (int k = 0; k < 3; ++k)
+                value -= workspace.gain.K[r * 3 + k] *
+                         workspace.H[k * 6 + c];
+
+            M[r * 6 + c] = value;
+        }
+    }
+
+    // First Joseph term: M P M'.
+    for (int r = 0; r < 6; ++r) {
+        for (int c = 0; c < 6; ++c) {
+            double value = 0.0;
+
+            for (int k = 0; k < 6; ++k)
+                value += M[r * 6 + k] * P[k * 6 + c];
+
+            MP[r * 6 + c] = value;
+        }
+    }
+
+    for (int r = 0; r < 6; ++r) {
+        for (int c = 0; c < 6; ++c) {
+            double value = 0.0;
+
+            for (int k = 0; k < 6; ++k)
+                value += MP[r * 6 + k] * M[c * 6 + k];
+
+            joseph_left[r * 6 + c] = value;
+        }
+    }
+
+    // Second Joseph term: K R K'.
+    for (int r = 0; r < 6; ++r) {
+        for (int c = 0; c < 3; ++c) {
+            double value = 0.0;
+
+            for (int k = 0; k < 3; ++k)
+                value += workspace.gain.K[r * 3 + k] *
+                         measurement.R[k * 3 + c];
+
+            KR[r * 3 + c] = value;
+        }
+    }
+
+    for (int r = 0; r < 6; ++r) {
+        for (int c = 0; c < 6; ++c) {
+            double value = 0.0;
+
+            for (int k = 0; k < 3; ++k)
+                value += KR[r * 3 + k] *
+                         workspace.gain.K[c * 3 + k];
+
+            joseph_noise[r * 6 + c] = value;
+            result[r * 6 + c] =
+                joseph_left[r * 6 + c] + value;
+        }
+    }
+
+    // Compress the full matrix back into A, C, D.
+    EkfCovariance output{};
+
+    for (int r = 0; r < 3; ++r) {
+        for (int c = r; c < 3; ++c) {
+            const double a = 0.5 *
+                (result[r * 6 + c] + result[c * 6 + r]);
+
+            const double d = 0.5 *
+                (result[(r + 3) * 6 + (c + 3)] +
+                 result[(c + 3) * 6 + (r + 3)]);
+
+            output.A[r * 3 + c] = a;
+            output.A[c * 3 + r] = a;
+
+            output.D[r * 3 + c] = d;
+            output.D[c * 3 + r] = d;
+        }
+
+        for (int c = 0; c < 3; ++c)
+            output.C[r * 3 + c] = result[r * 6 + (c + 3)];
+    }
+
+    for (double v : output.A)
+        if (!std::isfinite(v)) return false;
+    for (double v : output.C)
+        if (!std::isfinite(v)) return false;
+    for (double v : output.D)
+        if (!std::isfinite(v)) return false;
+
+    corrected = output;
+    return true;
+}
+
+} // namespace kf::ekf::original
+
+================================================================================
+FILE: src\ekf\original\cpu\steps\step_10_new_track_initialization.cpp
+================================================================================
+#include "ekf/original/ekf_original.hpp"
+#include <cmath>
+
+namespace kf::ekf::original {
+
+bool initialize_track(
+    const EkfMeasurement& measurement,
+    const EkfCovariance& initial_covariance,
+    EkfTrack& track)
+{
+    if (!measurement.valid)
+        return false;
+
+    const double range = measurement.value[0];
+    const double azimuth = measurement.value[1];
+    const double elevation = measurement.value[2];
+
+    if (!std::isfinite(range) ||
+        !std::isfinite(azimuth) ||
+        !std::isfinite(elevation) ||
+        range <= 0.0)
+        return false;
+
+    const double cos_elevation = std::cos(elevation);
+
+    EkfTrack result{};
+    result.state.value[0] =
+        range * cos_elevation * std::cos(azimuth);
+    result.state.value[1] =
+        range * cos_elevation * std::sin(azimuth);
+    result.state.value[2] =
+        range * std::sin(elevation);
+
+    // Initial velocity is zero.
+    result.state.value[3] = 0.0;
+    result.state.value[4] = 0.0;
+    result.state.value[5] = 0.0;
+
+    for (double v : result.state.value)
+        if (!std::isfinite(v))
+            return false;
+
+    result.covariance = initial_covariance;
+
+    track = result;
+    return true;
+}
+
+} // namespace kf::ekf::original
+
+================================================================================
+FILE: src\ekf\original\gpu\ekf_original_gpu.cu
+================================================================================
+#include "ekf/original/ekf_original_gpu.hpp"
+#include "ekf/original/gpu/ekf_original_gpu_stages.cuh"
+
+#include <cuda_runtime.h>
+#include <cmath>
+#include <cstddef>
+#include <vector>
+
+namespace kf::ekf::original {
+namespace {
+
+__global__ void original_ekf_batch_kernel(
+    const EkfTrack* input_tracks,
+    const EkfMeasurement* measurements,
+    EkfTrack* output_tracks,
+    int* status,
+    std::size_t count,
+    double dt,
+    double acceleration_noise_std)
+{
+    const std::size_t n =
+        static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (n >= count)
+        return;
+
+    gpu_detail::OriginalEkfGpuWorkspace w{};
+    w.dt = dt;
+    w.acceleration_noise_std = acceleration_noise_std;
+    w.measurement_valid = measurements[n].valid ? 1 : 0;
+
+    const double* in_x = reinterpret_cast<const double*>(&input_tracks[n].state.value);
+    const double* in_A = reinterpret_cast<const double*>(&input_tracks[n].covariance.A);
+    const double* in_C = reinterpret_cast<const double*>(&input_tracks[n].covariance.C);
+    const double* in_D = reinterpret_cast<const double*>(&input_tracks[n].covariance.D);
+    const double* meas_z = reinterpret_cast<const double*>(&measurements[n].value);
+    const double* meas_R = reinterpret_cast<const double*>(&measurements[n].R);
+
+    double* out_x = reinterpret_cast<double*>(&output_tracks[n].state.value);
+    double* out_A = reinterpret_cast<double*>(&output_tracks[n].covariance.A);
+    double* out_C = reinterpret_cast<double*>(&output_tracks[n].covariance.C);
+    double* out_D = reinterpret_cast<double*>(&output_tracks[n].covariance.D);
+
+    for (int i = 0; i < 6; ++i)
+        w.input_x[i] = in_x[i];
+
+    for (int i = 0; i < 9; ++i) {
+        w.input_A[i] = in_A[i];
+        w.input_C[i] = in_C[i];
+        w.input_D[i] = in_D[i];
+        w.measurement_R[i] = meas_R[i];
+    }
+
+    for (int i = 0; i < 3; ++i)
+        w.measurement_z[i] = meas_z[i];
+
+    if (!gpu_detail::original_ekf_gpu_stage_01_state_prediction(&w)) { status[n] = 0; return; }
+    if (!gpu_detail::original_ekf_gpu_stage_02_covariance_prediction(&w)) { status[n] = 0; return; }
+
+    if (w.measurement_valid == 0) {
+        for (int i = 0; i < 6; ++i)
+            out_x[i] = w.predicted_x[i];
+        for (int i = 0; i < 9; ++i) {
+            out_A[i] = w.predicted_A[i];
+            out_C[i] = w.predicted_C[i];
+            out_D[i] = w.predicted_D[i];
+        }
+        status[n] = 1;
+        return;
+    }
+
+    if (!gpu_detail::original_ekf_gpu_stage_03_measurement_prediction(&w)) { status[n] = 0; return; }
+    if (!gpu_detail::original_ekf_gpu_stage_04_measurement_jacobian(&w)) { status[n] = 0; return; }
+    if (!gpu_detail::original_ekf_gpu_stage_05_innovation_calculation(&w)) { status[n] = 0; return; }
+    if (!gpu_detail::original_ekf_gpu_stage_06_innovation_covariance(&w)) { status[n] = 0; return; }
+    if (!gpu_detail::original_ekf_gpu_stage_07_kalman_gain(&w)) { status[n] = 0; return; }
+    if (!gpu_detail::original_ekf_gpu_stage_08_state_correction(&w)) { status[n] = 0; return; }
+    if (!gpu_detail::original_ekf_gpu_stage_09_joseph_covariance_correction(&w)) { status[n] = 0; return; }
+
+    for (int i = 0; i < 6; ++i)
+        out_x[i] = w.corrected_x[i];
+
+    for (int i = 0; i < 9; ++i) {
+        out_A[i] = w.corrected_A[i];
+        out_C[i] = w.corrected_C[i];
+        out_D[i] = w.corrected_D[i];
+    }
+
+    status[n] = 1;
+}
+
+} // namespace
+
+cudaError_t original_ekf_gpu_batch(
+    const EkfTrack* input,
+    const EkfMeasurement* measurements,
+    EkfTrack* output,
+    std::size_t count,
+    const GpuBatchOptions& options,
+    cudaStream_t stream)
+{
+    if (count == 0)
+        return cudaSuccess;
+
+    if (!input || !measurements || !output)
+        return cudaErrorInvalidValue;
+
+    if (!std::isfinite(options.dt) || options.dt < 0.0 ||
+        !std::isfinite(options.acceleration_noise_std) ||
+        options.acceleration_noise_std < 0.0)
+        return cudaErrorInvalidValue;
+
+    EkfTrack* d_in = nullptr;
+    EkfMeasurement* d_meas = nullptr;
+    EkfTrack* d_out = nullptr;
+    int* d_status = nullptr;
+
+    const std::size_t track_bytes = count * sizeof(EkfTrack);
+    const std::size_t meas_bytes = count * sizeof(EkfMeasurement);
+    const std::size_t status_bytes = count * sizeof(int);
+
+    cudaError_t err = cudaMalloc(&d_in, track_bytes);
+    if (err != cudaSuccess) return err;
+
+    err = cudaMalloc(&d_meas, meas_bytes);
+    if (err != cudaSuccess) { cudaFree(d_in); return err; }
+
+    err = cudaMalloc(&d_out, track_bytes);
+    if (err != cudaSuccess) { cudaFree(d_in); cudaFree(d_meas); return err; }
+
+    err = cudaMalloc(&d_status, status_bytes);
+    if (err != cudaSuccess) { cudaFree(d_in); cudaFree(d_meas); cudaFree(d_out); return err; }
+
+    err = cudaMemcpyAsync(d_in, input, track_bytes, cudaMemcpyHostToDevice, stream);
+    if (err == cudaSuccess)
+        err = cudaMemcpyAsync(d_meas, measurements, meas_bytes, cudaMemcpyHostToDevice, stream);
+    if (err == cudaSuccess)
+        err = cudaMemsetAsync(d_status, 0, status_bytes, stream);
+
+    if (err == cudaSuccess) {
+        constexpr unsigned threads = 128;
+        const unsigned blocks = static_cast<unsigned>((count + threads - 1) / threads);
+        original_ekf_batch_kernel<<<blocks, threads, 0, stream>>>(
+            d_in, d_meas, d_out, d_status, count, options.dt, options.acceleration_noise_std);
+        err = cudaGetLastError();
+    }
+
+    std::vector<int> h_status(count, 0);
+    if (err == cudaSuccess)
+        err = cudaMemcpyAsync(output, d_out, track_bytes, cudaMemcpyDeviceToHost, stream);
+    if (err == cudaSuccess)
+        err = cudaMemcpyAsync(h_status.data(), d_status, status_bytes, cudaMemcpyDeviceToHost, stream);
+    if (err == cudaSuccess)
+        err = cudaStreamSynchronize(stream);
+
+    cudaFree(d_in);
+    cudaFree(d_meas);
+    cudaFree(d_out);
+    cudaFree(d_status);
+
+    if (err != cudaSuccess)
+        return err;
+
+    for (std::size_t i = 0; i < count; ++i) {
+        if (h_status[i] != 1)
+            return cudaErrorUnknown;
+    }
+
+    return cudaSuccess;
+}
+
+} // namespace kf::ekf::original
+
+================================================================================
+FILE: src\ekf\original\gpu\steps\step_01_state_prediction.cu
+================================================================================
+#include "ekf/original/gpu/ekf_original_gpu_stages.cuh"
+
+namespace kf::ekf::original::gpu_detail {
+
+__device__ bool original_ekf_gpu_stage_01_state_prediction(
+    OriginalEkfGpuWorkspace* w) noexcept
+{
+    if (!w || !gpu_finite(w->dt) || w->dt < 0.0)
+        return false;
+
+    for (int i = 0; i < 6; ++i) {
+        if (!gpu_finite(w->input_x[i]))
+            return false;
+    }
+
+    double res[6];
+    res[0] = w->input_x[0] + w->dt * w->input_x[3];
+    res[1] = w->input_x[1] + w->dt * w->input_x[4];
+    res[2] = w->input_x[2] + w->dt * w->input_x[5];
+    res[3] = w->input_x[3];
+    res[4] = w->input_x[4];
+    res[5] = w->input_x[5];
+
+    for (int i = 0; i < 6; ++i) {
+        if (!gpu_finite(res[i]))
+            return false;
+        w->predicted_x[i] = res[i];
+    }
+
+    return true;
+}
+
+} // namespace kf::ekf::original::gpu_detail
+
+================================================================================
+FILE: src\ekf\original\gpu\steps\step_02_covariance_prediction.cu
+================================================================================
+#include "ekf/original/gpu/ekf_original_gpu_stages.cuh"
+
+namespace kf::ekf::original::gpu_detail {
+
+__device__ bool original_ekf_gpu_stage_02_covariance_prediction(
+    OriginalEkfGpuWorkspace* w) noexcept
+{
+    if (!w || !gpu_finite(w->dt) || !gpu_finite(w->acceleration_noise_std) ||
+        w->dt < 0.0 || w->acceleration_noise_std < 0.0)
+        return false;
+
+    const double dt = w->dt;
+    const double dt2 = dt * dt;
+    const double dt3 = dt2 * dt;
+    const double dt4 = dt3 * dt;
+
+    const double sigma2 = w->acceleration_noise_std * w->acceleration_noise_std;
+    const double qpp = sigma2 * dt4 * 0.25;
+    const double qpv = sigma2 * dt3 * 0.5;
+    const double qvv = sigma2 * dt2;
+
+    double resA[9]{};
+    double resC[9]{};
+    double resD[9]{};
+
+    for (int a = 0; a < 3; ++a) {
+        for (int b = a; b < 3; ++b) {
+            const int idx = a * 3 + b;
+            const int tidx = b * 3 + a;
+
+            double val = w->input_A[idx]
+                       + dt * w->input_C[idx]
+                       + dt * w->input_C[tidx]
+                       + dt2 * w->input_D[idx];
+            if (a == b)
+                val += qpp;
+
+            resA[idx] = val;
+            resA[tidx] = val;
+        }
+    }
+
+    for (int a = 0; a < 3; ++a) {
+        for (int b = 0; b < 3; ++b) {
+            const int idx = a * 3 + b;
+            double val = w->input_C[idx] + dt * w->input_D[idx];
+            if (a == b)
+                val += qpv;
+            resC[idx] = val;
+        }
+    }
+
+    for (int a = 0; a < 3; ++a) {
+        for (int b = a; b < 3; ++b) {
+            const int idx = a * 3 + b;
+            const int tidx = b * 3 + a;
+            double val = w->input_D[idx];
+            if (a == b)
+                val += qvv;
+            resD[idx] = val;
+            resD[tidx] = val;
+        }
+    }
+
+    for (int i = 0; i < 9; ++i) {
+        if (!gpu_finite(resA[i]) || !gpu_finite(resC[i]) || !gpu_finite(resD[i]))
+            return false;
+        w->predicted_A[i] = resA[i];
+        w->predicted_C[i] = resC[i];
+        w->predicted_D[i] = resD[i];
+    }
+
+    return true;
+}
+
+} // namespace kf::ekf::original::gpu_detail
+
+================================================================================
+FILE: src\ekf\original\gpu\steps\step_03_nonlinear_measurement_prediction.cu
+================================================================================
+#include "ekf/original/gpu/ekf_original_gpu_stages.cuh"
+
+namespace kf::ekf::original::gpu_detail {
+
+__device__ bool original_ekf_gpu_stage_03_measurement_prediction(
+    OriginalEkfGpuWorkspace* w) noexcept
+{
+    if (!w)
+        return false;
+
+    const double x = w->predicted_x[0];
+    const double y = w->predicted_x[1];
+    const double z = w->predicted_x[2];
+
+    if (!gpu_finite(x) || !gpu_finite(y) || !gpu_finite(z))
+        return false;
+
+    const double qxy = x * x + y * y;
+    if (!(qxy > 0.0) || !gpu_finite(qxy))
+        return false;
+
+    const double rxy = sqrt(qxy);
+    const double range = sqrt(qxy + z * z);
+
+    if (!(rxy > 0.0) || !(range > 0.0) || !gpu_finite(range))
+        return false;
+
+    const double azimuth = atan2(y, x);
+    const double elevation = atan2(z, rxy);
+
+    if (!gpu_finite(azimuth) || !gpu_finite(elevation))
+        return false;
+
+    w->qxy = qxy;
+    w->rxy = rxy;
+    w->range = range;
+    w->predicted_z[0] = range;
+    w->predicted_z[1] = azimuth;
+    w->predicted_z[2] = elevation;
+
+    return true;
+}
+
+} // namespace kf::ekf::original::gpu_detail
+
+================================================================================
+FILE: src\ekf\original\gpu\steps\step_04_measurement_jacobian.cu
+================================================================================
+#include "ekf/original/gpu/ekf_original_gpu_stages.cuh"
+
+namespace kf::ekf::original::gpu_detail {
+
+__device__ bool original_ekf_gpu_stage_04_measurement_jacobian(
+    OriginalEkfGpuWorkspace* w) noexcept
+{
+    if (!w)
+        return false;
+
+    const double x = w->predicted_x[0];
+    const double y = w->predicted_x[1];
+    const double z = w->predicted_x[2];
+    const double rxy = w->rxy;
+    const double range = w->range;
+
+    if (!(rxy > 0.0) || !(range > 0.0) || !gpu_finite(rxy) || !gpu_finite(range))
+        return false;
+
+    const double eta_xy = 1.0 / rxy;
+    const double eta_range = 1.0 / range;
+    const double eta_xy2 = eta_xy * eta_xy;
+    const double eta_range2 = eta_range * eta_range;
+    const double eta_range2xy = eta_range2 * eta_xy;
+
+    for (int i = 0; i < 18; ++i)
+        w->H[i] = 0.0;
+
+    w->H[0] = x * eta_range;
+    w->H[1] = y * eta_range;
+    w->H[2] = z * eta_range;
+
+    w->H[6] = (-y) * eta_xy2;
+    w->H[7] = x * eta_xy2;
+    w->H[8] = 0.0;
+
+    w->H[12] = (-x * z) * eta_range2xy;
+    w->H[13] = (-y * z) * eta_range2xy;
+    w->H[14] = rxy * eta_range2;
+
+    for (int i = 0; i < 18; ++i) {
+        if (!gpu_finite(w->H[i]))
+            return false;
+    }
+
+    w->eta_xy = eta_xy;
+    w->eta_range = eta_range;
+    w->eta_xy2 = eta_xy2;
+    w->eta_range2 = eta_range2;
+    w->eta_range2xy = eta_range2xy;
+
+    return true;
+}
+
+} // namespace kf::ekf::original::gpu_detail
+
+================================================================================
+FILE: src\ekf\original\gpu\steps\step_05_innovation_calculation.cu
+================================================================================
+#include "ekf/original/gpu/ekf_original_gpu_stages.cuh"
+
+namespace kf::ekf::original::gpu_detail {
+
+__device__ bool original_ekf_gpu_stage_05_innovation_calculation(
+    OriginalEkfGpuWorkspace* w) noexcept
+{
+    if (!w || w->measurement_valid == 0)
+        return false;
+
+    double innov[3];
+    for (int i = 0; i < 3; ++i) {
+        const double m = w->measurement_z[i];
+        const double p = w->predicted_z[i];
+        if (!gpu_finite(m) || !gpu_finite(p))
+            return false;
+        innov[i] = m - p;
+    }
+
+    constexpr double TWO_PI = 6.283185307179586476925286766559;
+    innov[1] = remainder(innov[1], TWO_PI);
+
+    for (int i = 0; i < 3; ++i) {
+        if (!gpu_finite(innov[i]))
+            return false;
+        w->innovation[i] = innov[i];
+    }
+
+    return true;
+}
+
+} // namespace kf::ekf::original::gpu_detail
+
+================================================================================
+FILE: src\ekf\original\gpu\steps\step_06_innovation_covariance.cu
+================================================================================
+#include "ekf/original/gpu/ekf_original_gpu_stages.cuh"
+
+namespace kf::ekf::original::gpu_detail {
+
+__device__ bool original_ekf_gpu_stage_06_innovation_covariance(
+    OriginalEkfGpuWorkspace* w) noexcept
+{
+    if (!w || w->measurement_valid == 0)
+        return false;
+
+    double S[9]{};
+
+    for (int r = 0; r < 3; ++r) {
+        for (int c = 0; c < 3; ++c) {
+            double val = w->measurement_R[r * 3 + c];
+            for (int i = 0; i < 3; ++i) {
+                for (int j = 0; j < 3; ++j) {
+                    val += w->H[r * 6 + i] *
+                           w->predicted_A[i * 3 + j] *
+                           w->H[c * 6 + j];
+                }
+            }
+            if (!gpu_finite(val))
+                return false;
+            S[r * 3 + c] = val;
+        }
+    }
+
+    for (int r = 0; r < 3; ++r) {
+        for (int c = r + 1; c < 3; ++c) {
+            const double sym = 0.5 * (S[r * 3 + c] + S[c * 3 + r]);
+            S[r * 3 + c] = sym;
+            S[c * 3 + r] = sym;
+        }
+    }
+
+    for (int i = 0; i < 9; ++i)
+        w->S[i] = S[i];
+
+    return true;
+}
+
+} // namespace kf::ekf::original::gpu_detail
+
+================================================================================
+FILE: src\ekf\original\gpu\steps\step_07_kalman_gain.cu
+================================================================================
+#include "ekf/original/gpu/ekf_original_gpu_stages.cuh"
+
+namespace kf::ekf::original::gpu_detail {
+
+__device__ bool original_ekf_gpu_stage_07_kalman_gain(
+    OriginalEkfGpuWorkspace* w) noexcept
+{
+    if (!w)
+        return false;
+
+    double aug[3][6]{};
+    for (int r = 0; r < 3; ++r) {
+        for (int c = 0; c < 3; ++c)
+            aug[r][c] = w->S[r * 3 + c];
+        aug[r][r + 3] = 1.0;
+    }
+
+    for (int p = 0; p < 3; ++p) {
+        int pivot_row = p;
+        double largest = fabs(aug[p][p]);
+
+        for (int r = p + 1; r < 3; ++r) {
+            const double cand = fabs(aug[r][p]);
+            if (cand > largest) {
+                largest = cand;
+                pivot_row = r;
+            }
+        }
+
+        if (!gpu_finite(largest) || largest <= 1.0e-14)
+            return false;
+
+        if (pivot_row != p) {
+            for (int c = 0; c < 6; ++c) {
+                const double tmp = aug[p][c];
+                aug[p][c] = aug[pivot_row][c];
+                aug[pivot_row][c] = tmp;
+            }
+        }
+
+        const double div = aug[p][p];
+        for (int c = 0; c < 6; ++c)
+            aug[p][c] /= div;
+
+        for (int r = 0; r < 3; ++r) {
+            if (r == p)
+                continue;
+            const double factor = aug[r][p];
+            for (int c = 0; c < 6; ++c)
+                aug[r][c] -= factor * aug[p][c];
+        }
+    }
+
+    double invS[9]{};
+    for (int r = 0; r < 3; ++r) {
+        for (int c = 0; c < 3; ++c) {
+            invS[r * 3 + c] = aug[r][c + 3];
+            if (!gpu_finite(invS[r * 3 + c]))
+                return false;
+        }
+    }
+
+    double pht[18]{};
+    for (int i = 0; i < 6; ++i) {
+        for (int m = 0; m < 3; ++m) {
+            double sum = 0.0;
+            for (int j = 0; j < 3; ++j) {
+                const double p_ij = (i < 3)
+                    ? w->predicted_A[i * 3 + j]
+                    : w->predicted_C[j * 3 + (i - 3)];
+                sum += p_ij * w->H[m * 6 + j];
+            }
+            pht[i * 3 + m] = sum;
+        }
+    }
+
+    for (int i = 0; i < 6; ++i) {
+        for (int j = 0; j < 3; ++j) {
+            double sum = 0.0;
+            for (int k = 0; k < 3; ++k)
+                sum += pht[i * 3 + k] * invS[k * 3 + j];
+            if (!gpu_finite(sum))
+                return false;
+            w->K[i * 3 + j] = sum;
+        }
+    }
+
+    return true;
+}
+
+} // namespace kf::ekf::original::gpu_detail
+
+================================================================================
+FILE: src\ekf\original\gpu\steps\step_08_state_correction.cu
+================================================================================
+#include "ekf/original/gpu/ekf_original_gpu_stages.cuh"
+
+namespace kf::ekf::original::gpu_detail {
+
+__device__ bool original_ekf_gpu_stage_08_state_correction(
+    OriginalEkfGpuWorkspace* w) noexcept
+{
+    if (!w)
+        return false;
+
+    for (int i = 0; i < 6; ++i) {
+        double corr = 0.0;
+        for (int j = 0; j < 3; ++j)
+            corr += w->K[i * 3 + j] * w->innovation[j];
+
+        const double updated = w->predicted_x[i] + corr;
+        if (!gpu_finite(updated))
+            return false;
+        w->corrected_x[i] = updated;
+    }
+
+    return true;
+}
+
+} // namespace kf::ekf::original::gpu_detail
+
+================================================================================
+FILE: src\ekf\original\gpu\steps\step_09_joseph_covariance_correction.cu
+================================================================================
+#include "ekf/original/gpu/ekf_original_gpu_stages.cuh"
+
+namespace kf::ekf::original::gpu_detail {
+
+__device__ bool original_ekf_gpu_stage_09_joseph_covariance_correction(
+    OriginalEkfGpuWorkspace* w) noexcept
+{
+    if (!w || w->measurement_valid == 0)
+        return false;
+
+    double P[36]{};
+    double M[36]{};
+    double MP[36]{};
+    double joseph_left[36]{};
+    double KR[18]{};
+    double result[36]{};
+
+    for (int r = 0; r < 6; ++r) {
+        for (int c = 0; c < 6; ++c) {
+            if (r < 3 && c < 3)
+                P[r * 6 + c] = w->predicted_A[r * 3 + c];
+            else if (r < 3 && c >= 3)
+                P[r * 6 + c] = w->predicted_C[r * 3 + (c - 3)];
+            else if (r >= 3 && c < 3)
+                P[r * 6 + c] = w->predicted_C[c * 3 + (r - 3)];
+            else
+                P[r * 6 + c] = w->predicted_D[(r - 3) * 3 + (c - 3)];
+        }
+    }
+
+    for (int r = 0; r < 6; ++r) {
+        for (int c = 0; c < 6; ++c) {
+            double val = (r == c) ? 1.0 : 0.0;
+            for (int k = 0; k < 3; ++k)
+                val -= w->K[r * 3 + k] * w->H[k * 6 + c];
+            M[r * 6 + c] = val;
+        }
+    }
+
+    for (int r = 0; r < 6; ++r) {
+        for (int c = 0; c < 6; ++c) {
+            double val = 0.0;
+            for (int k = 0; k < 6; ++k)
+                val += M[r * 6 + k] * P[k * 6 + c];
+            MP[r * 6 + c] = val;
+        }
+    }
+
+    for (int r = 0; r < 6; ++r) {
+        for (int c = 0; c < 6; ++c) {
+            double val = 0.0;
+            for (int k = 0; k < 6; ++k)
+                val += MP[r * 6 + k] * M[c * 6 + k];
+            joseph_left[r * 6 + c] = val;
+        }
+    }
+
+    for (int r = 0; r < 6; ++r) {
+        for (int c = 0; c < 3; ++c) {
+            double val = 0.0;
+            for (int k = 0; k < 3; ++k)
+                val += w->K[r * 3 + k] * w->measurement_R[k * 3 + c];
+            KR[r * 3 + c] = val;
+        }
+    }
+
+    for (int r = 0; r < 6; ++r) {
+        for (int c = 0; c < 6; ++c) {
+            double val = 0.0;
+            for (int k = 0; k < 3; ++k)
+                val += KR[r * 3 + k] * w->K[c * 3 + k];
+            result[r * 6 + c] = joseph_left[r * 6 + c] + val;
+        }
+    }
+
+    double outA[9]{};
+    double outC[9]{};
+    double outD[9]{};
+
+    for (int r = 0; r < 3; ++r) {
+        for (int c = r; c < 3; ++c) {
+            const double a = 0.5 * (result[r * 6 + c] + result[c * 6 + r]);
+            const double d = 0.5 * (result[(r + 3) * 6 + (c + 3)] + result[(c + 3) * 6 + (r + 3)]);
+            outA[r * 3 + c] = a;
+            outA[c * 3 + r] = a;
+            outD[r * 3 + c] = d;
+            outD[c * 3 + r] = d;
+        }
+        for (int c = 0; c < 3; ++c)
+            outC[r * 3 + c] = result[r * 6 + (c + 3)];
+    }
+
+    for (int i = 0; i < 9; ++i) {
+        if (!gpu_finite(outA[i]) || !gpu_finite(outC[i]) || !gpu_finite(outD[i]))
+            return false;
+        w->corrected_A[i] = outA[i];
+        w->corrected_C[i] = outC[i];
+        w->corrected_D[i] = outD[i];
+    }
+
+    return true;
+}
+
+} // namespace kf::ekf::original::gpu_detail
+
+================================================================================
+FILE: src\ekf\original\gpu\steps\step_10_new_track_initialization.cu
+================================================================================
+#include "ekf/original/gpu/ekf_original_gpu_stages.cuh"
+
+namespace kf::ekf::original::gpu_detail {
+
+__device__ bool original_ekf_gpu_stage_10_new_track_initialization(
+    const double measurement_z[3],
+    int measurement_valid,
+    const double initial_A[9],
+    const double initial_C[9],
+    const double initial_D[9],
+    double out_x[6],
+    double out_A[9],
+    double out_C[9],
+    double out_D[9]) noexcept
+{
+    if (measurement_valid == 0 || !measurement_z ||
+        !initial_A || !initial_C || !initial_D ||
+        !out_x || !out_A || !out_C || !out_D)
+        return false;
+
+    const double range = measurement_z[0];
+    const double azimuth = measurement_z[1];
+    const double elevation = measurement_z[2];
+
+    if (!gpu_finite(range) || !gpu_finite(azimuth) || !gpu_finite(elevation) || range <= 0.0)
+        return false;
+
+    const double cos_el = cos(elevation);
+    double x[6];
+    x[0] = range * cos_el * cos(azimuth);
+    x[1] = range * cos_el * sin(azimuth);
+    x[2] = range * sin(elevation);
+    x[3] = 0.0;
+    x[4] = 0.0;
+    x[5] = 0.0;
+
+    for (int i = 0; i < 6; ++i) {
+        if (!gpu_finite(x[i]))
+            return false;
+        out_x[i] = x[i];
+    }
+
+    for (int i = 0; i < 9; ++i) {
+        if (!gpu_finite(initial_A[i]) || !gpu_finite(initial_C[i]) || !gpu_finite(initial_D[i]))
+            return false;
+        out_A[i] = initial_A[i];
+        out_C[i] = initial_C[i];
+        out_D[i] = initial_D[i];
+    }
+
+    return true;
+}
+
+} // namespace kf::ekf::original::gpu_detail
+
+================================================================================
+FILE: src\ekf\upgraded\cpu\CMakeLists.txt
+================================================================================
+set(EKF_UPGRADED_CPU_SOURCES
+
+    ekf_upgraded_cpu.cpp
+    ekf_upgraded_cpu_sequential.cpp
+    ekf_upgraded_cpu_parallel.cpp
+
+    steps/step_01_state_prediction.cpp
+    steps/step_02_covariance_prediction.cpp
+    steps/step_03_nonlinear_measurement_prediction.cpp
+    steps/step_04_measurement_jacobian.cpp
+    steps/step_05_innovation_calculation.cpp
+    steps/step_06_innovation_covariance.cpp
+    steps/step_07_kalman_gain.cpp
+    steps/step_08_state_correction.cpp
+    steps/step_09_joseph_covariance_correction.cpp
+    steps/step_10_new_track_initialization.cpp
+)
+
+add_library(ekf_upgraded_cpu STATIC
+    ${EKF_UPGRADED_CPU_SOURCES}
+)
+
+target_include_directories(ekf_upgraded_cpu
+    PUBLIC
+        ${PROJECT_SOURCE_DIR}/include
+)
+
+target_compile_features(ekf_upgraded_cpu
+    PUBLIC cxx_std_17
+)
+
+if(OpenMP_CXX_FOUND)
+    target_link_libraries(ekf_upgraded_cpu
+        PUBLIC OpenMP::OpenMP_CXX
+    )
+endif()
+
+if(MSVC)
+    target_compile_options(ekf_upgraded_cpu
+        PRIVATE /W4
+    )
+else()
+    target_compile_options(ekf_upgraded_cpu
+        PRIVATE -Wall -Wextra -Wpedantic
+    )
+endif()
+
+================================================================================
+FILE: src\ekf\upgraded\cpu\ekf_upgraded_cpu.cpp
+================================================================================
+#include "ekf/upgraded/ekf_upgraded.hpp"
+#include <cmath>
+
+namespace kf::ekf::upgraded {
+
+bool update(const Track& input, const Measurement& measurement, const Parameters& params, Track& output) noexcept {
+    if (!std::isfinite(params.dt) || params.dt < 0.0 ||
+        !std::isfinite(params.acceleration_noise_std) || params.acceleration_noise_std < 0.0)
+        return false;
+
+    State xp{};
+    Covariance pp{};
+    if (!predict_state(input.state, params.dt, xp)) return false;
+    if (!predict_covariance(input.covariance, params.dt, params.acceleration_noise_std, pp)) return false;
+
+    if (!measurement.valid) {
+        output.state = xp;
+        output.covariance = pp;
+        return true;
+    }
+
+    PredictedMeasurement zp{};
+    double qxy = 0.0, rxy = 0.0, range = 0.0;
+    if (!predict_measurement(xp, zp, &qxy, &rxy, &range)) return false;
+
+    MeasurementJacobian H{};
+    if (!compute_measurement_jacobian(xp, rxy, range, H)) return false;
+
+    Innovation y{};
+    if (!calculate_innovation(measurement, zp, y)) return false;
+
+    InnovationCovariance S{};
+    if (!calculate_innovation_covariance(pp, H, measurement.R, S)) return false;
+
+    KalmanGain K{};
+    if (!calculate_kalman_gain(pp, H, S, K)) return false;
+
+    State xc{};
+    if (!correct_state(xp, K, y, xc)) return false;
+
+    Covariance pc{};
+    if (!correct_covariance_joseph(pp, K, H, measurement.R, pc)) return false;
+
+    output.state = xc;
+    output.covariance = pc;
+    return true;
+}
+
+} // namespace kf::ekf::upgraded
+
+================================================================================
+FILE: src\ekf\upgraded\cpu\ekf_upgraded_cpu_parallel.cpp
+================================================================================
+#include "ekf/upgraded/ekf_upgraded.hpp"
+#include <algorithm>
+#include <cstddef>
+#include <vector>
+
+#ifdef _OPENMP
+#include <omp.h>
+#endif
+
+namespace kf::ekf::upgraded {
+
+bool upgraded_parallel_step(
+    const Track* input_tracks,
+    const Measurement* measurements,
+    std::size_t count,
+    const Parameters& params,
+    Track* output_tracks) noexcept
+{
+    if (count == 0) return true;
+    if (!input_tracks || !measurements || !output_tracks) return false;
+
+    std::vector<Track> staged(count);
+    std::vector<unsigned char> ok(count, 0);
+
+    #pragma omp parallel for schedule(static)
+    for (std::ptrdiff_t i = 0; i < static_cast<std::ptrdiff_t>(count); ++i) {
+        const std::size_t idx = static_cast<std::size_t>(i);
+        Track out{};
+        if (update(input_tracks[idx], measurements[idx], params, out)) {
+            staged[idx] = out;
+            ok[idx] = 1;
+        }
+    }
+
+    for (unsigned char flag : ok) if (flag == 0) return false;
+    std::copy(staged.begin(), staged.end(), output_tracks);
+    return true;
+}
+
+} // namespace kf::ekf::upgraded
+
+================================================================================
+FILE: src\ekf\upgraded\cpu\ekf_upgraded_cpu_sequential.cpp
+================================================================================
+#include "ekf/upgraded/ekf_upgraded.hpp"
+
+namespace kf::ekf::upgraded {
+
+bool upgraded_sequential_step(Track& track, const Measurement& measurement, const Parameters& params) noexcept {
+    Track updated{};
+    return update(track, measurement, params, updated) ? (track = updated, true) : false;
+}
+
+} // namespace kf::ekf::upgraded
+
+================================================================================
+FILE: src\ekf\upgraded\cpu\steps\step_01_state_prediction.cpp
+================================================================================
+#include "ekf/upgraded/steps/step_01_state_prediction.hpp"
+#include <cmath>
+namespace kf::ekf::upgraded {
+bool predict_state(const State& in, double dt, State& out) noexcept {
+    if (!std::isfinite(dt) || dt < 0.0) return false;
+    for (double v : in.value) if (!std::isfinite(v)) return false;
+    out.value[0] = in.value[0] + dt * in.value[3];
+    out.value[1] = in.value[1] + dt * in.value[4];
+    out.value[2] = in.value[2] + dt * in.value[5];
+    out.value[3] = in.value[3];
+    out.value[4] = in.value[4];
+    out.value[5] = in.value[5];
+    for (double v : out.value) if (!std::isfinite(v)) return false;
+    return true;
+}
+}
+
+================================================================================
+FILE: src\ekf\upgraded\cpu\steps\step_02_covariance_prediction.cpp
+================================================================================
+#include "ekf/upgraded/steps/step_02_covariance_prediction.hpp"
+#include <cmath>
+namespace kf::ekf::upgraded {
+bool predict_covariance(const Covariance& in, double dt, double sigma, Covariance& out) noexcept {
+    if (!std::isfinite(dt) || dt < 0.0 || !std::isfinite(sigma) || sigma < 0.0) return false;
+    const double dt2 = dt * dt;
+    const double dt3 = dt2 * dt;
+    const double dt4 = dt2 * dt2;
+    const double q = sigma * sigma;
+    const double qpp = q * dt4 * 0.25;
+    const double qpv = q * dt3 * 0.5;
+    const double qvv = q * dt2;
+
+    for (int r = 0; r < 3; ++r) {
+        for (int c = r; c < 3; ++c) {
+            const int idx = 3 * r + c;
+            const int tidx = 3 * c + r;
+            double va = in.A[idx] + dt * (in.C[idx] + in.C[tidx]) + dt2 * in.D[idx];
+            double vd = in.D[idx];
+            if (r == c) { va += qpp; vd += qvv; }
+            out.A[idx] = out.A[tidx] = va;
+            out.D[idx] = out.D[tidx] = vd;
+        }
+        for (int c = 0; c < 3; ++c) {
+            const int idx = 3 * r + c;
+            double vc = in.C[idx] + dt * in.D[idx];
+            if (r == c) vc += qpv;
+            out.C[idx] = vc;
+        }
+    }
+    for (int i = 0; i < 9; ++i)
+        if (!std::isfinite(out.A[i]) || !std::isfinite(out.C[i]) || !std::isfinite(out.D[i])) return false;
+    return true;
+}
+}
+
+================================================================================
+FILE: src\ekf\upgraded\cpu\steps\step_03_nonlinear_measurement_prediction.cpp
+================================================================================
+#include "ekf/upgraded/steps/step_03_nonlinear_measurement_prediction.hpp"
+#include <cmath>
+namespace kf::ekf::upgraded {
+bool predict_measurement(const State& s, PredictedMeasurement& z, double* out_qxy, double* out_rxy, double* out_range) noexcept {
+    const double x = s.value[0], y = s.value[1], zv = s.value[2];
+    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(zv)) return false;
+    const double qxy = x * x + y * y;
+    if (!(qxy > 0.0) || !std::isfinite(qxy)) return false;
+    const double rxy = std::sqrt(qxy);
+    const double range = std::sqrt(qxy + zv * zv);
+    if (!(rxy > 0.0) || !(range > 0.0) || !std::isfinite(range)) return false;
+    const double az = std::atan2(y, x);
+    const double el = std::atan2(zv, rxy);
+    if (!std::isfinite(az) || !std::isfinite(el)) return false;
+    z.value = {range, az, el};
+    if (out_qxy) *out_qxy = qxy;
+    if (out_rxy) *out_rxy = rxy;
+    if (out_range) *out_range = range;
+    return true;
+}
+}
+
+================================================================================
+FILE: src\ekf\upgraded\cpu\steps\step_04_measurement_jacobian.cpp
+================================================================================
+#include "ekf/upgraded/steps/step_04_measurement_jacobian.hpp"
+#include <cmath>
+namespace kf::ekf::upgraded {
+bool compute_measurement_jacobian(const State& s, double rxy, double range, MeasurementJacobian& H) noexcept {
+    if (!(rxy > 0.0) || !(range > 0.0) || !std::isfinite(rxy) || !std::isfinite(range)) return false;
+    const double x = s.value[0], y = s.value[1], z = s.value[2];
+    const double eta_xy = 1.0 / rxy;
+    const double eta_r = 1.0 / range;
+    const double eta_xy2 = eta_xy * eta_xy;
+    const double eta_r2 = eta_r * eta_r;
+    const double eta_r2xy = eta_r2 * eta_xy;
+
+    H.fill(0.0);
+    H[0] = x * eta_r;
+    H[1] = y * eta_r;
+    H[2] = z * eta_r;
+
+    H[6] = -y * eta_xy2;
+    H[7] = x * eta_xy2;
+
+    H[12] = -x * z * eta_r2xy;
+    H[13] = -y * z * eta_r2xy;
+    H[14] = rxy * eta_r2;
+
+    for (double v : H) if (!std::isfinite(v)) return false;
+    return true;
+}
+}
+
+================================================================================
+FILE: src\ekf\upgraded\cpu\steps\step_05_innovation_calculation.cpp
+================================================================================
+#include "ekf/upgraded/steps/step_05_innovation_calculation.hpp"
+#include <cmath>
+namespace kf::ekf::upgraded {
+bool calculate_innovation(const Measurement& m, const PredictedMeasurement& p, Innovation& y) noexcept {
+    if (!m.valid) return false;
+    for (int i = 0; i < 3; ++i) {
+        if (!std::isfinite(m.value[i]) || !std::isfinite(p.value[i])) return false;
+        y.value[i] = m.value[i] - p.value[i];
+    }
+    constexpr double TWO_PI = 6.283185307179586476925286766559;
+    y.value[1] = std::remainder(y.value[1], TWO_PI);
+    for (double v : y.value) if (!std::isfinite(v)) return false;
+    return true;
+}
+}
+
+================================================================================
+FILE: src\ekf\upgraded\cpu\steps\step_06_innovation_covariance.cpp
+================================================================================
+#include "ekf/upgraded/steps/step_06_innovation_covariance.hpp"
+#include <cmath>
+namespace kf::ekf::upgraded {
+bool calculate_innovation_covariance(const Covariance& p, const MeasurementJacobian& H, const Matrix3& R, InnovationCovariance& out) noexcept {
+    // Exploits H = [H_p  0_{3x3}], so H P^- H^T = H_p A^- H_p^T
+    double HA[9]{};
+    for (int r = 0; r < 3; ++r) {
+        for (int c = 0; c < 3; ++c) {
+            HA[3 * r + c] = H[6 * r + 0] * p.A[0 * 3 + c]
+                          + H[6 * r + 1] * p.A[1 * 3 + c]
+                          + H[6 * r + 2] * p.A[2 * 3 + c];
+        }
+    }
+    for (int r = 0; r < 3; ++r) {
+        for (int c = r; c < 3; ++c) {
+            const double hph = HA[3 * r + 0] * H[6 * c + 0]
+                             + HA[3 * r + 1] * H[6 * c + 1]
+                             + HA[3 * r + 2] * H[6 * c + 2];
+            const double val = hph + 0.5 * (R[3 * r + c] + R[3 * c + r]);
+            if (!std::isfinite(val)) return false;
+            out.S[3 * r + c] = out.S[3 * c + r] = val;
+        }
+    }
+    return true;
+}
+}
+
+================================================================================
+FILE: src\ekf\upgraded\cpu\steps\step_07_kalman_gain.cpp
+================================================================================
+#include "ekf/upgraded/steps/step_07_kalman_gain.hpp"
+#include <cmath>
+namespace kf::ekf::upgraded {
+namespace {
+constexpr double kEps = 1e-12;
+constexpr double kPivotMin = 1e-14;
+inline bool is_zero(double v) noexcept { return std::abs(v) <= kEps; }
+inline bool is_one(double v) noexcept { return std::abs(v - 1.0) <= kEps; }
+
+inline bool solve_cholesky_3x3(const Matrix3& S, const double B[3][6], double X[3][6]) noexcept {
+    if (S[0] <= kPivotMin) return false;
+    const double l00 = std::sqrt(S[0]);
+    const double inv_l00 = 1.0 / l00;
+    const double l10 = S[3] * inv_l00;
+    const double l20 = S[6] * inv_l00;
+    const double d11 = S[4] - l10 * l10;
+    if (d11 <= kPivotMin) return false;
+    const double l11 = std::sqrt(d11);
+    const double inv_l11 = 1.0 / l11;
+    const double l21 = (S[7] - l20 * l10) * inv_l11;
+    const double d22 = S[8] - l20 * l20 - l21 * l21;
+    if (d22 <= kPivotMin) return false;
+    const double l22 = std::sqrt(d22);
+    const double inv_l22 = 1.0 / l22;
+
+    for (int col = 0; col < 6; ++col) {
+        const double y0 = B[0][col] * inv_l00;
+        const double y1 = (B[1][col] - l10 * y0) * inv_l11;
+        const double y2 = (B[2][col] - l20 * y0 - l21 * y1) * inv_l22;
+        const double x2 = y2 * inv_l22;
+        const double x1 = (y1 - l21 * x2) * inv_l11;
+        const double x0 = (y0 - l10 * x1 - l20 * x2) * inv_l00;
+        if (!std::isfinite(x0) || !std::isfinite(x1) || !std::isfinite(x2)) return false;
+        X[0][col] = x0; X[1][col] = x1; X[2][col] = x2;
+    }
+    return true;
+}
+
+inline bool solve_gauss_jordan_3x3(const Matrix3& S, const double B[3][6], double X[3][6]) noexcept {
+    double aug[3][9]{};
+    for (int r = 0; r < 3; ++r) {
+        aug[r][0] = S[3 * r + 0]; aug[r][1] = S[3 * r + 1]; aug[r][2] = S[3 * r + 2];
+        for (int c = 0; c < 6; ++c) aug[r][3 + c] = B[r][c];
+    }
+    for (int p = 0; p < 3; ++p) {
+        int piv = p;
+        double best = std::abs(aug[p][p]);
+        for (int r = p + 1; r < 3; ++r) {
+            const double cand = std::abs(aug[r][p]);
+            if (cand > best) { best = cand; piv = r; }
+        }
+        if (!std::isfinite(best) || best <= kPivotMin) return false;
+        if (piv != p) {
+            for (int c = p; c < 9; ++c) { const double t = aug[p][c]; aug[p][c] = aug[piv][c]; aug[piv][c] = t; }
+        }
+        const double inv_piv = 1.0 / aug[p][p];
+        for (int c = p; c < 9; ++c) aug[p][c] *= inv_piv;
+        for (int r = 0; r < 3; ++r) {
+            if (r == p) continue;
+            const double f = aug[r][p];
+            if (f != 0.0) for (int c = p; c < 9; ++c) aug[r][c] -= f * aug[p][c];
+        }
+    }
+    for (int r = 0; r < 3; ++r)
+        for (int c = 0; c < 6; ++c) {
+            if (!std::isfinite(aug[r][3 + c])) return false;
+            X[r][c] = aug[r][3 + c];
+        }
+    return true;
+}
+} // namespace
+
+bool calculate_kalman_gain(const Covariance& p, const MeasurementJacobian& H, const InnovationCovariance& s, KalmanGain& gain) noexcept {
+    const Matrix3& S = s.S;
+    for (double v : S) if (!std::isfinite(v)) return false;
+
+    // B = H_p * [A^-, C^-] (3x6)
+    double B[3][6]{};
+    for (int r = 0; r < 3; ++r) {
+        const double h0 = H[6 * r + 0], h1 = H[6 * r + 1], h2 = H[6 * r + 2];
+        for (int c = 0; c < 3; ++c) {
+            B[r][c]     = h0 * p.A[0 * 3 + c] + h1 * p.A[1 * 3 + c] + h2 * p.A[2 * 3 + c];
+            B[r][3 + c] = h0 * p.C[0 * 3 + c] + h1 * p.C[1 * 3 + c] + h2 * p.C[2 * 3 + c];
+        }
+    }
+
+    double X[3][6]{};
+    const bool off_01 = is_zero(S[1]) && is_zero(S[3]);
+    const bool off_02 = is_zero(S[2]) && is_zero(S[6]);
+    const bool off_12 = is_zero(S[5]) && is_zero(S[7]);
+
+    if (off_01 && off_02 && off_12) {
+        if (is_one(S[0]) && is_one(S[4]) && is_one(S[8])) {
+            for (int r = 0; r < 3; ++r) for (int c = 0; c < 6; ++c) X[r][c] = B[r][c];
+        } else {
+            if (std::abs(S[0]) <= kPivotMin || std::abs(S[4]) <= kPivotMin || std::abs(S[8]) <= kPivotMin) return false;
+            const double rho0 = 1.0 / S[0], rho1 = 1.0 / S[4], rho2 = 1.0 / S[8];
+            for (int c = 0; c < 6; ++c) {
+                X[0][c] = B[0][c] * rho0;
+                X[1][c] = B[1][c] * rho1;
+                X[2][c] = B[2][c] * rho2;
+            }
+        }
+    } else if (off_02 && off_12) {
+        const double det2 = S[0] * S[4] - S[1] * S[3];
+        if (std::abs(det2) <= kPivotMin || std::abs(S[8]) <= kPivotMin) return false;
+        const double inv_det2 = 1.0 / det2, rho2 = 1.0 / S[8];
+        for (int c = 0; c < 6; ++c) {
+            X[0][c] = (S[4] * B[0][c] - S[1] * B[1][c]) * inv_det2;
+            X[1][c] = (-S[3] * B[0][c] + S[0] * B[1][c]) * inv_det2;
+            X[2][c] = B[2][c] * rho2;
+        }
+    } else if (is_zero(S[3]) && is_zero(S[6]) && is_zero(S[7])) {
+        if (std::abs(S[0]) <= kPivotMin || std::abs(S[4]) <= kPivotMin || std::abs(S[8]) <= kPivotMin) return false;
+        const double r0 = 1.0 / S[0], r1 = 1.0 / S[4], r2 = 1.0 / S[8];
+        for (int c = 0; c < 6; ++c) {
+            X[2][c] = B[2][c] * r2;
+            X[1][c] = (B[1][c] - S[5] * X[2][c]) * r1;
+            X[0][c] = (B[0][c] - S[1] * X[1][c] - S[2] * X[2][c]) * r0;
+        }
+    } else if (is_zero(S[1]) && is_zero(S[2]) && is_zero(S[5])) {
+        if (std::abs(S[0]) <= kPivotMin || std::abs(S[4]) <= kPivotMin || std::abs(S[8]) <= kPivotMin) return false;
+        const double r0 = 1.0 / S[0], r1 = 1.0 / S[4], r2 = 1.0 / S[8];
+        for (int c = 0; c < 6; ++c) {
+            X[0][c] = B[0][c] * r0;
+            X[1][c] = (B[1][c] - S[3] * X[0][c]) * r1;
+            X[2][c] = (B[2][c] - S[6] * X[0][c] - S[7] * X[1][c]) * r2;
+        }
+    } else {
+        const bool sym = is_zero(S[1] - S[3]) && is_zero(S[2] - S[6]) && is_zero(S[5] - S[7]);
+        if (!sym || !solve_cholesky_3x3(S, B, X)) {
+            if (!solve_gauss_jordan_3x3(S, B, X)) return false;
+        }
+    }
+
+    for (int r = 0; r < 6; ++r)
+        for (int c = 0; c < 3; ++c)
+            gain.K[3 * r + c] = X[c][r];
+    return true;
+}
+}
+
+================================================================================
+FILE: src\ekf\upgraded\cpu\steps\step_08_state_correction.cpp
+================================================================================
+#include "ekf/upgraded/steps/step_08_state_correction.hpp"
+#include <cmath>
+namespace kf::ekf::upgraded {
+bool correct_state(const State& xp, const KalmanGain& gain, const Innovation& y, State& xc) noexcept {
+    for (int r = 0; r < 6; ++r) {
+        const double val = xp.value[r]
+                         + gain.K[3 * r + 0] * y.value[0]
+                         + gain.K[3 * r + 1] * y.value[1]
+                         + gain.K[3 * r + 2] * y.value[2];
+        if (!std::isfinite(val)) return false;
+        xc.value[r] = val;
+    }
+    return true;
+}
+}
+
+================================================================================
+FILE: src\ekf\upgraded\cpu\steps\step_09_joseph_covariance_correction.cpp
+================================================================================
+#include "ekf/upgraded/steps/step_09_joseph_covariance_correction.hpp"
+#include <cmath>
+namespace kf::ekf::upgraded {
+bool correct_covariance_joseph(const Covariance& p, const KalmanGain& gain, const MeasurementJacobian& H, const Matrix3& R, Covariance& out) noexcept {
+    // M = I_3 - U * H_p, N = -V * H_p
+    double M[9]{}, N[9]{};
+    for (int r = 0; r < 3; ++r) {
+        for (int c = 0; c < 3; ++c) {
+            const double uh = gain.K[3 * r + 0] * H[0 * 6 + c]
+                            + gain.K[3 * r + 1] * H[1 * 6 + c]
+                            + gain.K[3 * r + 2] * H[2 * 6 + c];
+            const double vh = gain.K[9 + 3 * r + 0] * H[0 * 6 + c]
+                            + gain.K[9 + 3 * r + 1] * H[1 * 6 + c]
+                            + gain.K[9 + 3 * r + 2] * H[2 * 6 + c];
+            M[3 * r + c] = ((r == c) ? 1.0 : 0.0) - uh;
+            N[3 * r + c] = -vh;
+        }
+    }
+
+    double MA[9]{}, NA[9]{}, NC[9]{}, UR[9]{}, VR[9]{};
+    for (int r = 0; r < 3; ++r) {
+        for (int c = 0; c < 3; ++c) {
+            double s_ma = 0.0, s_na = 0.0, s_nc = 0.0, s_ur = 0.0, s_vr = 0.0;
+            for (int m = 0; m < 3; ++m) {
+                s_ma += M[3 * r + m] * p.A[3 * m + c];
+                s_na += N[3 * r + m] * p.A[3 * m + c];
+                s_nc += N[3 * r + m] * p.C[3 * m + c];
+                s_ur += gain.K[3 * r + m] * R[3 * m + c];
+                s_vr += gain.K[9 + 3 * r + m] * R[3 * m + c];
+            }
+            MA[3 * r + c] = s_ma; NA[3 * r + c] = s_na; NC[3 * r + c] = s_nc;
+            UR[3 * r + c] = s_ur; VR[3 * r + c] = s_vr;
+        }
+    }
+
+    for (int r = 0; r < 3; ++r) {
+        for (int c = r; c < 3; ++c) {
+            double val = 0.0;
+            for (int m = 0; m < 3; ++m)
+                val += MA[3 * r + m] * M[3 * c + m] + UR[3 * r + m] * gain.K[3 * c + m];
+            if (!std::isfinite(val)) return false;
+            out.A[3 * r + c] = out.A[3 * c + r] = val;
+        }
+    }
+
+    for (int r = 0; r < 3; ++r) {
+        for (int c = 0; c < 3; ++c) {
+            double val = 0.0;
+            for (int m = 0; m < 3; ++m)
+                val += MA[3 * r + m] * N[3 * c + m] + M[3 * r + m] * p.C[3 * m + c] + UR[3 * r + m] * gain.K[9 + 3 * c + m];
+            if (!std::isfinite(val)) return false;
+            out.C[3 * r + c] = val;
+        }
+    }
+
+    for (int r = 0; r < 3; ++r) {
+        for (int c = r; c < 3; ++c) {
+            double val = p.D[3 * r + c] + NC[3 * r + c] + NC[3 * c + r];
+            for (int m = 0; m < 3; ++m)
+                val += NA[3 * r + m] * N[3 * c + m] + VR[3 * r + m] * gain.K[9 + 3 * c + m];
+            if (!std::isfinite(val)) return false;
+            out.D[3 * r + c] = out.D[3 * c + r] = val;
+        }
+    }
+    return true;
+}
+}
+
+================================================================================
+FILE: src\ekf\upgraded\cpu\steps\step_10_new_track_initialization.cpp
+================================================================================
+#include "ekf/upgraded/steps/step_10_new_track_initialization.hpp"
+#include <cmath>
+namespace kf::ekf::upgraded {
+bool initialize_new_track(const Measurement& m, const InitializationParameters& params, State& s, Covariance& p) noexcept {
+    if (!m.valid) return false;
+    const double r = m.value[0], az = m.value[1], el = m.value[2];
+    if (!std::isfinite(r) || !std::isfinite(az) || !std::isfinite(el) || r <= 0.0) return false;
+    const double cos_el = std::cos(el);
+    s.value = {r * cos_el * std::cos(az), r * cos_el * std::sin(az), r * std::sin(el), 0.0, 0.0, 0.0};
+    for (double v : s.value) if (!std::isfinite(v)) return false;
+    p = params.initial_covariance;
+    for (int i = 0; i < 9; ++i)
+        if (!std::isfinite(p.A[i]) || !std::isfinite(p.C[i]) || !std::isfinite(p.D[i])) return false;
+    return true;
+}
+}
+
+================================================================================
+FILE: src\ekf\upgraded\execution\CMakeLists.txt
+================================================================================
+add_library(ekf_upgraded_execution STATIC
+    ekf_execution.cpp
+)
+
+target_include_directories(ekf_upgraded_execution
+    PUBLIC
+        ${PROJECT_SOURCE_DIR}/include
+)
+
+target_compile_features(ekf_upgraded_execution
+    PUBLIC cxx_std_17
+)
+
+target_link_libraries(ekf_upgraded_execution
+    PUBLIC ekf_upgraded_cpu
+)
+
+================================================================================
+FILE: src\ekf\upgraded\execution\ekf_execution.cpp
+================================================================================
+#include "ekf/upgraded/execution/ekf_execution.hpp"
+
+namespace kf::ekf::upgraded::execution {
+
+bool execute(
+    const EkfTrack* input_tracks,
+    const EkfMeasurement* measurements,
+    std::size_t count,
+    double dt,
+    double acceleration_noise_std,
+    EkfTrack* output_tracks,
+    const ExecutionConfig& config)
+{
+    if (count == 0)
+        return true;
+
+    if (!input_tracks || !measurements || !output_tracks)
+        return false;
+
+    if (config.mode == ExecutionMode::OpenMP &&
+        count >= config.minimum_parallel_tracks)
+    {
+        return cpu::parallel_step(
+            input_tracks,
+            measurements,
+            count,
+            dt,
+            acceleration_noise_std,
+            output_tracks
+        );
+    }
+
+    for (std::size_t i = 0; i < count; ++i) {
+        EkfTrack current = input_tracks[i];
+
+        if (!cpu::sequential_step(
+                current,
+                measurements[i],
+                dt,
+                acceleration_noise_std))
+            return false;
+
+        output_tracks[i] = current;
+    }
+
+    return true;
+}
+
+}
+
+================================================================================
+FILE: src\ekf\upgraded\gpu\CMakeLists.txt
+================================================================================
+set(EKF_UPGRADED_GPU_SOURCES
+    ekf_upgraded_gpu.cu
+    steps/step_01_state_prediction.cu
+    steps/step_02_covariance_prediction.cu
+    steps/step_03_nonlinear_measurement_prediction.cu
+    steps/step_04_measurement_jacobian.cu
+    steps/step_05_innovation_calculation.cu
+    steps/step_06_innovation_covariance.cu
+    steps/step_07_kalman_gain.cu
+    steps/step_08_state_correction.cu
+    steps/step_09_joseph_covariance_correction.cu
+    steps/step_10_new_track_initialization.cu
+)
+
+if(CMAKE_CUDA_COMPILER)
+    add_library(ekf_upgraded_gpu STATIC
+        ${EKF_UPGRADED_GPU_SOURCES}
+    )
+
+    target_include_directories(ekf_upgraded_gpu
+        PUBLIC
+            ${PROJECT_SOURCE_DIR}/include
+    )
+
+    set_target_properties(ekf_upgraded_gpu PROPERTIES
+        CUDA_STANDARD 17
+        CUDA_STANDARD_REQUIRED ON
+        CUDA_SEPARABLE_COMPILATION ON
+        POSITION_INDEPENDENT_CODE ON
+    )
+endif()
+
+================================================================================
+FILE: src\ekf\upgraded\gpu\ekf_upgraded_gpu.cu
+================================================================================
+#include "ekf/upgraded/ekf_upgraded_gpu.hpp"
+#include "ekf/upgraded/gpu/ekf_upgraded_gpu_stages.cuh"
+
+#include <cuda_runtime.h>
+#include <cmath>
+#include <cstddef>
+#include <vector>
+
+namespace kf::ekf::upgraded {
+namespace {
+
+__global__ void upgraded_ekf_batch_kernel(
+    const Track* input_tracks,
+    const Measurement* measurements,
+    Track* output_tracks,
+    int* status,
+    std::size_t count,
+    double dt,
+    double acceleration_noise_std)
+{
+    const std::size_t n = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (n >= count) return;
+
+    gpu_detail::UpgradedEkfGpuWorkspace w{};
+    w.dt = dt;
+    w.acceleration_noise_std = acceleration_noise_std;
+    w.measurement_valid = measurements[n].valid ? 1 : 0;
+
+    const double* in_x = reinterpret_cast<const double*>(&input_tracks[n].state.value);
+    const double* in_A = reinterpret_cast<const double*>(&input_tracks[n].covariance.A);
+    const double* in_C = reinterpret_cast<const double*>(&input_tracks[n].covariance.C);
+    const double* in_D = reinterpret_cast<const double*>(&input_tracks[n].covariance.D);
+    const double* meas_z = reinterpret_cast<const double*>(&measurements[n].value);
+    const double* meas_R = reinterpret_cast<const double*>(&measurements[n].R);
+
+    double* out_x = reinterpret_cast<double*>(&output_tracks[n].state.value);
+    double* out_A = reinterpret_cast<double*>(&output_tracks[n].covariance.A);
+    double* out_C = reinterpret_cast<double*>(&output_tracks[n].covariance.C);
+    double* out_D = reinterpret_cast<double*>(&output_tracks[n].covariance.D);
+
+    for (int i = 0; i < 6; ++i) w.input_x[i] = in_x[i];
+    for (int i = 0; i < 9; ++i) {
+        w.input_A[i] = in_A[i];
+        w.input_C[i] = in_C[i];
+        w.input_D[i] = in_D[i];
+        w.measurement_R[i] = meas_R[i];
+    }
+    for (int i = 0; i < 3; ++i) w.measurement_z[i] = meas_z[i];
+
+    if (!gpu_detail::upgraded_ekf_gpu_stage_01_state_prediction(&w)) { status[n] = 0; return; }
+    if (!gpu_detail::upgraded_ekf_gpu_stage_02_covariance_prediction(&w)) { status[n] = 0; return; }
+
+    if (w.measurement_valid == 0) {
+        for (int i = 0; i < 6; ++i) out_x[i] = w.predicted_x[i];
+        for (int i = 0; i < 9; ++i) {
+            out_A[i] = w.predicted_A[i];
+            out_C[i] = w.predicted_C[i];
+            out_D[i] = w.predicted_D[i];
+        }
+        status[n] = 1;
+        return;
+    }
+
+    if (!gpu_detail::upgraded_ekf_gpu_stage_03_measurement_prediction(&w)) { status[n] = 0; return; }
+    if (!gpu_detail::upgraded_ekf_gpu_stage_04_measurement_jacobian(&w)) { status[n] = 0; return; }
+    if (!gpu_detail::upgraded_ekf_gpu_stage_05_innovation_calculation(&w)) { status[n] = 0; return; }
+    if (!gpu_detail::upgraded_ekf_gpu_stage_06_innovation_covariance(&w)) { status[n] = 0; return; }
+    if (!gpu_detail::upgraded_ekf_gpu_stage_07_kalman_gain(&w)) { status[n] = 0; return; }
+    if (!gpu_detail::upgraded_ekf_gpu_stage_08_state_correction(&w)) { status[n] = 0; return; }
+    if (!gpu_detail::upgraded_ekf_gpu_stage_09_joseph_covariance_correction(&w)) { status[n] = 0; return; }
+
+    for (int i = 0; i < 6; ++i) out_x[i] = w.corrected_x[i];
+    for (int i = 0; i < 9; ++i) {
+        out_A[i] = w.corrected_A[i];
+        out_C[i] = w.corrected_C[i];
+        out_D[i] = w.corrected_D[i];
+    }
+
+    status[n] = 1;
+}
+
+} // namespace
+
+bool upgraded_cuda_available() noexcept {
+    int count = 0;
+    return cudaGetDeviceCount(&count) == cudaSuccess && count > 0;
+}
+
+bool upgraded_batch_cuda(
+    const std::vector<Track>& input,
+    const std::vector<Measurement>& measurements,
+    const Parameters& parameters,
+    std::vector<Track>& output,
+    double* kernel_ms)
+{
+    if (kernel_ms) *kernel_ms = 0.0;
+    const std::size_t n = input.size();
+    if (n == 0 || measurements.size() != n || !upgraded_cuda_available()) return false;
+    if (!std::isfinite(parameters.dt) || parameters.dt < 0.0 ||
+        !std::isfinite(parameters.acceleration_noise_std) || parameters.acceleration_noise_std < 0.0)
+        return false;
+
+    Track* d_in = nullptr;
+    Measurement* d_meas = nullptr;
+    Track* d_out = nullptr;
+    int* d_status = nullptr;
+    cudaEvent_t start = nullptr, stop = nullptr;
+
+    const std::size_t track_bytes = n * sizeof(Track);
+    const std::size_t meas_bytes = n * sizeof(Measurement);
+    const std::size_t status_bytes = n * sizeof(int);
+
+    bool ok = true;
+    if (cudaMalloc(&d_in, track_bytes) != cudaSuccess) ok = false;
+    if (ok && cudaMalloc(&d_meas, meas_bytes) != cudaSuccess) ok = false;
+    if (ok && cudaMalloc(&d_out, track_bytes) != cudaSuccess) ok = false;
+    if (ok && cudaMalloc(&d_status, status_bytes) != cudaSuccess) ok = false;
+
+    if (ok && cudaMemcpy(d_in, input.data(), track_bytes, cudaMemcpyHostToDevice) != cudaSuccess) ok = false;
+    if (ok && cudaMemcpy(d_meas, measurements.data(), meas_bytes, cudaMemcpyHostToDevice) != cudaSuccess) ok = false;
+    if (ok && cudaMemset(d_status, 0, status_bytes) != cudaSuccess) ok = false;
+
+    if (ok && (cudaEventCreate(&start) != cudaSuccess || cudaEventCreate(&stop) != cudaSuccess)) ok = false;
+
+    if (ok) {
+        constexpr unsigned threads = 128;
+        const unsigned blocks = static_cast<unsigned>((n + threads - 1) / threads);
+        if (cudaEventRecord(start) != cudaSuccess) ok = false;
+        if (ok) {
+            upgraded_ekf_batch_kernel<<<blocks, threads>>>(
+                d_in, d_meas, d_out, d_status, n,
+                parameters.dt, parameters.acceleration_noise_std);
+            if (cudaGetLastError() != cudaSuccess) ok = false;
+        }
+        if (ok && cudaEventRecord(stop) != cudaSuccess) ok = false;
+        if (ok && cudaEventSynchronize(stop) != cudaSuccess) ok = false;
+        if (ok && kernel_ms) {
+            float ms = 0.0f;
+            if (cudaEventElapsedTime(&ms, start, stop) != cudaSuccess) ok = false;
+            else *kernel_ms = static_cast<double>(ms);
+        }
+    }
+
+    std::vector<Track> result(n);
+    std::vector<int> h_status(n, 0);
+    if (ok && cudaMemcpy(result.data(), d_out, track_bytes, cudaMemcpyDeviceToHost) != cudaSuccess) ok = false;
+    if (ok && cudaMemcpy(h_status.data(), d_status, status_bytes, cudaMemcpyDeviceToHost) != cudaSuccess) ok = false;
+
+    if (start) cudaEventDestroy(start);
+    if (stop) cudaEventDestroy(stop);
+    if (d_in) cudaFree(d_in);
+    if (d_meas) cudaFree(d_meas);
+    if (d_out) cudaFree(d_out);
+    if (d_status) cudaFree(d_status);
+
+    if (!ok) return false;
+    for (int s : h_status) if (s != 1) return false;
+
+    output.swap(result);
+    return true;
+}
+
+} // namespace kf::ekf::upgraded
+
+================================================================================
+FILE: src\ekf\upgraded\gpu\steps\step_01_state_prediction.cu
+================================================================================
+#include "ekf/upgraded/gpu/ekf_upgraded_gpu_stages.cuh"
+namespace kf::ekf::upgraded::gpu_detail {
+__device__ bool upgraded_ekf_gpu_stage_01_state_prediction(UpgradedEkfGpuWorkspace* w) noexcept {
+    if (!w || !gpu_finite(w->dt) || w->dt < 0.0) return false;
+    for (int i = 0; i < 6; ++i) if (!gpu_finite(w->input_x[i])) return false;
+    w->predicted_x[0] = w->input_x[0] + w->dt * w->input_x[3];
+    w->predicted_x[1] = w->input_x[1] + w->dt * w->input_x[4];
+    w->predicted_x[2] = w->input_x[2] + w->dt * w->input_x[5];
+    w->predicted_x[3] = w->input_x[3];
+    w->predicted_x[4] = w->input_x[4];
+    w->predicted_x[5] = w->input_x[5];
+    for (int i = 0; i < 6; ++i) if (!gpu_finite(w->predicted_x[i])) return false;
+    return true;
+}
+}
+
+================================================================================
+FILE: src\ekf\upgraded\gpu\steps\step_02_covariance_prediction.cu
+================================================================================
+#include "ekf/upgraded/gpu/ekf_upgraded_gpu_stages.cuh"
+namespace kf::ekf::upgraded::gpu_detail {
+__device__ bool upgraded_ekf_gpu_stage_02_covariance_prediction(UpgradedEkfGpuWorkspace* w) noexcept {
+    if (!w || !gpu_finite(w->dt) || w->dt < 0.0 || !gpu_finite(w->acceleration_noise_std) || w->acceleration_noise_std < 0.0) return false;
+    const double dt = w->dt, dt2 = dt * dt, dt3 = dt2 * dt, dt4 = dt2 * dt2;
+    const double q = w->acceleration_noise_std * w->acceleration_noise_std;
+    const double qpp = q * dt4 * 0.25, qpv = q * dt3 * 0.5, qvv = q * dt2;
+    for (int r = 0; r < 3; ++r) {
+        for (int c = r; c < 3; ++c) {
+            const int idx = 3 * r + c, tidx = 3 * c + r;
+            double va = w->input_A[idx] + dt * (w->input_C[idx] + w->input_C[tidx]) + dt2 * w->input_D[idx];
+            double vd = w->input_D[idx];
+            if (r == c) { va += qpp; vd += qvv; }
+            w->predicted_A[idx] = w->predicted_A[tidx] = va;
+            w->predicted_D[idx] = w->predicted_D[tidx] = vd;
+        }
+        for (int c = 0; c < 3; ++c) {
+            const int idx = 3 * r + c;
+            double vc = w->input_C[idx] + dt * w->input_D[idx];
+            if (r == c) vc += qpv;
+            w->predicted_C[idx] = vc;
+        }
+    }
+    for (int i = 0; i < 9; ++i)
+        if (!gpu_finite(w->predicted_A[i]) || !gpu_finite(w->predicted_C[i]) || !gpu_finite(w->predicted_D[i])) return false;
+    return true;
+}
+}
+
+================================================================================
+FILE: src\ekf\upgraded\gpu\steps\step_03_nonlinear_measurement_prediction.cu
+================================================================================
+#include "ekf/upgraded/gpu/ekf_upgraded_gpu_stages.cuh"
+namespace kf::ekf::upgraded::gpu_detail {
+__device__ bool upgraded_ekf_gpu_stage_03_measurement_prediction(UpgradedEkfGpuWorkspace* w) noexcept {
+    if (!w) return false;
+    const double x = w->predicted_x[0], y = w->predicted_x[1], z = w->predicted_x[2];
+    if (!gpu_finite(x) || !gpu_finite(y) || !gpu_finite(z)) return false;
+    const double qxy = x * x + y * y;
+    if (!(qxy > 0.0) || !gpu_finite(qxy)) return false;
+    const double rxy = sqrt(qxy), range = sqrt(qxy + z * z);
+    if (!(rxy > 0.0) || !(range > 0.0) || !gpu_finite(range)) return false;
+    const double az = atan2(y, x), el = atan2(z, rxy);
+    if (!gpu_finite(az) || !gpu_finite(el)) return false;
+    w->qxy = qxy; w->rxy = rxy; w->range = range;
+    w->predicted_z[0] = range; w->predicted_z[1] = az; w->predicted_z[2] = el;
+    return true;
+}
+}
+
+================================================================================
+FILE: src\ekf\upgraded\gpu\steps\step_04_measurement_jacobian.cu
+================================================================================
+#include "ekf/upgraded/gpu/ekf_upgraded_gpu_stages.cuh"
+namespace kf::ekf::upgraded::gpu_detail {
+__device__ bool upgraded_ekf_gpu_stage_04_measurement_jacobian(UpgradedEkfGpuWorkspace* w) noexcept {
+    if (!w || !(w->rxy > 0.0) || !(w->range > 0.0)) return false;
+    const double x = w->predicted_x[0], y = w->predicted_x[1], z = w->predicted_x[2];
+    const double eta_xy = 1.0 / w->rxy, eta_r = 1.0 / w->range;
+    const double eta_xy2 = eta_xy * eta_xy, eta_r2 = eta_r * eta_r, eta_r2xy = eta_r2 * eta_xy;
+    for (int i = 0; i < 18; ++i) w->H[i] = 0.0;
+    w->H[0] = x * eta_r; w->H[1] = y * eta_r; w->H[2] = z * eta_r;
+    w->H[6] = -y * eta_xy2; w->H[7] = x * eta_xy2;
+    w->H[12] = -x * z * eta_r2xy; w->H[13] = -y * z * eta_r2xy; w->H[14] = w->rxy * eta_r2;
+    for (int i = 0; i < 18; ++i) if (!gpu_finite(w->H[i])) return false;
+    return true;
+}
+}
+
+================================================================================
+FILE: src\ekf\upgraded\gpu\steps\step_05_innovation_calculation.cu
+================================================================================
+#include "ekf/upgraded/gpu/ekf_upgraded_gpu_stages.cuh"
+namespace kf::ekf::upgraded::gpu_detail {
+__device__ bool upgraded_ekf_gpu_stage_05_innovation_calculation(UpgradedEkfGpuWorkspace* w) noexcept {
+    if (!w || w->measurement_valid == 0) return false;
+    for (int i = 0; i < 3; ++i) {
+        if (!gpu_finite(w->measurement_z[i]) || !gpu_finite(w->predicted_z[i])) return false;
+        w->innovation[i] = w->measurement_z[i] - w->predicted_z[i];
+    }
+    constexpr double TWO_PI = 6.283185307179586476925286766559;
+    w->innovation[1] = remainder(w->innovation[1], TWO_PI);
+    for (int i = 0; i < 3; ++i) if (!gpu_finite(w->innovation[i])) return false;
+    return true;
+}
+}
+
+================================================================================
+FILE: src\ekf\upgraded\gpu\steps\step_06_innovation_covariance.cu
+================================================================================
+#include "ekf/upgraded/gpu/ekf_upgraded_gpu_stages.cuh"
+namespace kf::ekf::upgraded::gpu_detail {
+__device__ bool upgraded_ekf_gpu_stage_06_innovation_covariance(UpgradedEkfGpuWorkspace* w) noexcept {
+    if (!w || w->measurement_valid == 0) return false;
+    double HA[9]{};
+    for (int r = 0; r < 3; ++r)
+        for (int c = 0; c < 3; ++c)
+            HA[3 * r + c] = w->H[6 * r + 0] * w->predicted_A[0 * 3 + c]
+                          + w->H[6 * r + 1] * w->predicted_A[1 * 3 + c]
+                          + w->H[6 * r + 2] * w->predicted_A[2 * 3 + c];
+    for (int r = 0; r < 3; ++r) {
+        for (int c = r; c < 3; ++c) {
+            const double hph = HA[3 * r + 0] * w->H[6 * c + 0]
+                             + HA[3 * r + 1] * w->H[6 * c + 1]
+                             + HA[3 * r + 2] * w->H[6 * c + 2];
+            const double val = hph + 0.5 * (w->measurement_R[3 * r + c] + w->measurement_R[3 * c + r]);
+            if (!gpu_finite(val)) return false;
+            w->S[3 * r + c] = w->S[3 * c + r] = val;
+        }
+    }
+    return true;
+}
+}
+
+================================================================================
+FILE: src\ekf\upgraded\gpu\steps\step_07_kalman_gain.cu
+================================================================================
+#include "ekf/upgraded/gpu/ekf_upgraded_gpu_stages.cuh"
+namespace kf::ekf::upgraded::gpu_detail {
+namespace {
+constexpr double kEps = 1e-12;
+constexpr double kPivotMin = 1e-14;
+__device__ __forceinline__ bool is_zero(double v) noexcept { return fabs(v) <= kEps; }
+__device__ __forceinline__ bool is_one(double v) noexcept { return fabs(v - 1.0) <= kEps; }
+
+__device__ bool solve_cholesky_3x3(const double S[9], const double B[3][6], double X[3][6]) noexcept {
+    if (S[0] <= kPivotMin) return false;
+    const double l00 = sqrt(S[0]), inv_l00 = 1.0 / l00;
+    const double l10 = S[3] * inv_l00, l20 = S[6] * inv_l00;
+    const double d11 = S[4] - l10 * l10;
+    if (d11 <= kPivotMin) return false;
+    const double l11 = sqrt(d11), inv_l11 = 1.0 / l11;
+    const double l21 = (S[7] - l20 * l10) * inv_l11;
+    const double d22 = S[8] - l20 * l20 - l21 * l21;
+    if (d22 <= kPivotMin) return false;
+    const double l22 = sqrt(d22), inv_l22 = 1.0 / l22;
+
+    for (int col = 0; col < 6; ++col) {
+        const double y0 = B[0][col] * inv_l00;
+        const double y1 = (B[1][col] - l10 * y0) * inv_l11;
+        const double y2 = (B[2][col] - l20 * y0 - l21 * y1) * inv_l22;
+        const double x2 = y2 * inv_l22;
+        const double x1 = (y1 - l21 * x2) * inv_l11;
+        const double x0 = (y0 - l10 * x1 - l20 * x2) * inv_l00;
+        if (!gpu_finite(x0) || !gpu_finite(x1) || !gpu_finite(x2)) return false;
+        X[0][col] = x0; X[1][col] = x1; X[2][col] = x2;
+    }
+    return true;
+}
+
+__device__ bool solve_gauss_jordan_3x3(const double S[9], const double B[3][6], double X[3][6]) noexcept {
+    double aug[3][9]{};
+    for (int r = 0; r < 3; ++r) {
+        aug[r][0] = S[3 * r + 0]; aug[r][1] = S[3 * r + 1]; aug[r][2] = S[3 * r + 2];
+        for (int c = 0; c < 6; ++c) aug[r][3 + c] = B[r][c];
+    }
+    for (int p = 0; p < 3; ++p) {
+        int piv = p;
+        double best = fabs(aug[p][p]);
+        for (int r = p + 1; r < 3; ++r) {
+            const double cand = fabs(aug[r][p]);
+            if (cand > best) { best = cand; piv = r; }
+        }
+        if (!gpu_finite(best) || best <= kPivotMin) return false;
+        if (piv != p) {
+            for (int c = p; c < 9; ++c) { const double t = aug[p][c]; aug[p][c] = aug[piv][c]; aug[piv][c] = t; }
+        }
+        const double inv_piv = 1.0 / aug[p][p];
+        for (int c = p; c < 9; ++c) aug[p][c] *= inv_piv;
+        for (int r = 0; r < 3; ++r) {
+            if (r == p) continue;
+            const double f = aug[r][p];
+            if (f != 0.0) for (int c = p; c < 9; ++c) aug[r][c] -= f * aug[p][c];
+        }
+    }
+    for (int r = 0; r < 3; ++r)
+        for (int c = 0; c < 6; ++c) {
+            if (!gpu_finite(aug[r][3 + c])) return false;
+            X[r][c] = aug[r][3 + c];
+        }
+    return true;
+}
+} // namespace
+
+__device__ bool upgraded_ekf_gpu_stage_07_kalman_gain(UpgradedEkfGpuWorkspace* w) noexcept {
+    if (!w) return false;
+    const double* S = w->S;
+    double B[3][6]{};
+    for (int r = 0; r < 3; ++r) {
+        const double h0 = w->H[6 * r + 0], h1 = w->H[6 * r + 1], h2 = w->H[6 * r + 2];
+        for (int c = 0; c < 3; ++c) {
+            B[r][c]     = h0 * w->predicted_A[0 * 3 + c] + h1 * w->predicted_A[1 * 3 + c] + h2 * w->predicted_A[2 * 3 + c];
+            B[r][3 + c] = h0 * w->predicted_C[0 * 3 + c] + h1 * w->predicted_C[1 * 3 + c] + h2 * w->predicted_C[2 * 3 + c];
+        }
+    }
+
+    double X[3][6]{};
+    const bool off_01 = is_zero(S[1]) && is_zero(S[3]);
+    const bool off_02 = is_zero(S[2]) && is_zero(S[6]);
+    const bool off_12 = is_zero(S[5]) && is_zero(S[7]);
+
+    if (off_01 && off_02 && off_12) {
+        if (is_one(S[0]) && is_one(S[4]) && is_one(S[8])) {
+            for (int r = 0; r < 3; ++r) for (int c = 0; c < 6; ++c) X[r][c] = B[r][c];
+        } else {
+            if (fabs(S[0]) <= kPivotMin || fabs(S[4]) <= kPivotMin || fabs(S[8]) <= kPivotMin) return false;
+            const double rho0 = 1.0 / S[0], rho1 = 1.0 / S[4], rho2 = 1.0 / S[8];
+            for (int c = 0; c < 6; ++c) {
+                X[0][c] = B[0][c] * rho0; X[1][c] = B[1][c] * rho1; X[2][c] = B[2][c] * rho2;
+            }
+        }
+    } else if (off_02 && off_12) {
+        const double det2 = S[0] * S[4] - S[1] * S[3];
+        if (fabs(det2) <= kPivotMin || fabs(S[8]) <= kPivotMin) return false;
+        const double inv_det2 = 1.0 / det2, rho2 = 1.0 / S[8];
+        for (int c = 0; c < 6; ++c) {
+            X[0][c] = (S[4] * B[0][c] - S[1] * B[1][c]) * inv_det2;
+            X[1][c] = (-S[3] * B[0][c] + S[0] * B[1][c]) * inv_det2;
+            X[2][c] = B[2][c] * rho2;
+        }
+    } else if (is_zero(S[3]) && is_zero(S[6]) && is_zero(S[7])) {
+        if (fabs(S[0]) <= kPivotMin || fabs(S[4]) <= kPivotMin || fabs(S[8]) <= kPivotMin) return false;
+        const double r0 = 1.0 / S[0], r1 = 1.0 / S[4], r2 = 1.0 / S[8];
+        for (int c = 0; c < 6; ++c) {
+            X[2][c] = B[2][c] * r2;
+            X[1][c] = (B[1][c] - S[5] * X[2][c]) * r1;
+            X[0][c] = (B[0][c] - S[1] * X[1][c] - S[2] * X[2][c]) * r0;
+        }
+    } else if (is_zero(S[1]) && is_zero(S[2]) && is_zero(S[5])) {
+        if (fabs(S[0]) <= kPivotMin || fabs(S[4]) <= kPivotMin || fabs(S[8]) <= kPivotMin) return false;
+        const double r0 = 1.0 / S[0], r1 = 1.0 / S[4], r2 = 1.0 / S[8];
+        for (int c = 0; c < 6; ++c) {
+            X[0][c] = B[0][c] * r0;
+            X[1][c] = (B[1][c] - S[3] * X[0][c]) * r1;
+            X[2][c] = (B[2][c] - S[6] * X[0][c] - S[7] * X[1][c]) * r2;
+        }
+    } else {
+        const bool sym = is_zero(S[1] - S[3]) && is_zero(S[2] - S[6]) && is_zero(S[5] - S[7]);
+        if (!sym || !solve_cholesky_3x3(S, B, X)) {
+            if (!solve_gauss_jordan_3x3(S, B, X)) return false;
+        }
+    }
+
+    for (int r = 0; r < 6; ++r)
+        for (int c = 0; c < 3; ++c)
+            w->K[3 * r + c] = X[c][r];
+    return true;
+}
+}
+
+================================================================================
+FILE: src\ekf\upgraded\gpu\steps\step_08_state_correction.cu
+================================================================================
+#include "ekf/upgraded/gpu/ekf_upgraded_gpu_stages.cuh"
+namespace kf::ekf::upgraded::gpu_detail {
+__device__ bool upgraded_ekf_gpu_stage_08_state_correction(UpgradedEkfGpuWorkspace* w) noexcept {
+    if (!w) return false;
+    for (int r = 0; r < 6; ++r) {
+        const double val = w->predicted_x[r]
+                         + w->K[3 * r + 0] * w->innovation[0]
+                         + w->K[3 * r + 1] * w->innovation[1]
+                         + w->K[3 * r + 2] * w->innovation[2];
+        if (!gpu_finite(val)) return false;
+        w->corrected_x[r] = val;
+    }
+    return true;
+}
+}
+
+================================================================================
+FILE: src\ekf\upgraded\gpu\steps\step_09_joseph_covariance_correction.cu
+================================================================================
+#include "ekf/upgraded/gpu/ekf_upgraded_gpu_stages.cuh"
+namespace kf::ekf::upgraded::gpu_detail {
+__device__ bool upgraded_ekf_gpu_stage_09_joseph_covariance_correction(UpgradedEkfGpuWorkspace* w) noexcept {
+    if (!w) return false;
+    double M[9]{}, N[9]{};
+    for (int r = 0; r < 3; ++r) {
+        for (int c = 0; c < 3; ++c) {
+            const double uh = w->K[3 * r + 0] * w->H[0 * 6 + c]
+                            + w->K[3 * r + 1] * w->H[1 * 6 + c]
+                            + w->K[3 * r + 2] * w->H[2 * 6 + c];
+            const double vh = w->K[9 + 3 * r + 0] * w->H[0 * 6 + c]
+                            + w->K[9 + 3 * r + 1] * w->H[1 * 6 + c]
+                            + w->K[9 + 3 * r + 2] * w->H[2 * 6 + c];
+            M[3 * r + c] = ((r == c) ? 1.0 : 0.0) - uh;
+            N[3 * r + c] = -vh;
+        }
+    }
+
+    double MA[9]{}, NA[9]{}, NC[9]{}, UR[9]{}, VR[9]{};
+    for (int r = 0; r < 3; ++r) {
+        for (int c = 0; c < 3; ++c) {
+            double s_ma = 0.0, s_na = 0.0, s_nc = 0.0, s_ur = 0.0, s_vr = 0.0;
+            for (int m = 0; m < 3; ++m) {
+                s_ma += M[3 * r + m] * w->predicted_A[3 * m + c];
+                s_na += N[3 * r + m] * w->predicted_A[3 * m + c];
+                s_nc += N[3 * r + m] * w->predicted_C[3 * m + c];
+                s_ur += w->K[3 * r + m] * w->measurement_R[3 * m + c];
+                s_vr += w->K[9 + 3 * r + m] * w->measurement_R[3 * m + c];
+            }
+            MA[3 * r + c] = s_ma; NA[3 * r + c] = s_na; NC[3 * r + c] = s_nc;
+            UR[3 * r + c] = s_ur; VR[3 * r + c] = s_vr;
+        }
+    }
+
+    for (int r = 0; r < 3; ++r) {
+        for (int c = r; c < 3; ++c) {
+            double val = 0.0;
+            for (int m = 0; m < 3; ++m)
+                val += MA[3 * r + m] * M[3 * c + m] + UR[3 * r + m] * w->K[3 * c + m];
+            if (!gpu_finite(val)) return false;
+            w->corrected_A[3 * r + c] = w->corrected_A[3 * c + r] = val;
+        }
+    }
+
+    for (int r = 0; r < 3; ++r) {
+        for (int c = 0; c < 3; ++c) {
+            double val = 0.0;
+            for (int m = 0; m < 3; ++m)
+                val += MA[3 * r + m] * N[3 * c + m] + M[3 * r + m] * w->predicted_C[3 * m + c] + UR[3 * r + m] * w->K[9 + 3 * c + m];
+            if (!gpu_finite(val)) return false;
+            w->corrected_C[3 * r + c] = val;
+        }
+    }
+
+    for (int r = 0; r < 3; ++r) {
+        for (int c = r; c < 3; ++c) {
+            double val = w->predicted_D[3 * r + c] + NC[3 * r + c] + NC[3 * c + r];
+            for (int m = 0; m < 3; ++m)
+                val += NA[3 * r + m] * N[3 * c + m] + VR[3 * r + m] * w->K[9 + 3 * c + m];
+            if (!gpu_finite(val)) return false;
+            w->corrected_D[3 * r + c] = w->corrected_D[3 * c + r] = val;
+        }
+    }
+    return true;
+}
+}
+
+================================================================================
+FILE: src\ekf\upgraded\gpu\steps\step_10_new_track_initialization.cu
+================================================================================
+#include "ekf/upgraded/gpu/ekf_upgraded_gpu_stages.cuh"
+namespace kf::ekf::upgraded::gpu_detail {
+__device__ bool upgraded_ekf_gpu_stage_10_new_track_initialization(
+    const double measurement_z[3], int measurement_valid,
+    const double initial_A[9], const double initial_C[9], const double initial_D[9],
+    double out_x[6], double out_A[9], double out_C[9], double out_D[9]) noexcept
+{
+    if (measurement_valid == 0 || !measurement_z || !initial_A || !initial_C || !initial_D || !out_x || !out_A || !out_C || !out_D)
+        return false;
+    const double r = measurement_z[0], az = measurement_z[1], el = measurement_z[2];
+    if (!gpu_finite(r) || !gpu_finite(az) || !gpu_finite(el) || r <= 0.0) return false;
+    const double cos_el = cos(el);
+    out_x[0] = r * cos_el * cos(az);
+    out_x[1] = r * cos_el * sin(az);
+    out_x[2] = r * sin(el);
+    out_x[3] = out_x[4] = out_x[5] = 0.0;
+    for (int i = 0; i < 6; ++i) if (!gpu_finite(out_x[i])) return false;
+    for (int i = 0; i < 9; ++i) {
+        if (!gpu_finite(initial_A[i]) || !gpu_finite(initial_C[i]) || !gpu_finite(initial_D[i])) return false;
+        out_A[i] = initial_A[i]; out_C[i] = initial_C[i]; out_D[i] = initial_D[i];
+    }
+    return true;
+}
+}
+
+================================================================================
+FILE: apps\ekf\original\ekf_original_cpu_parallel.cpp
+================================================================================
+#include "ekf/original/ekf_original.hpp"
+#include "common/timing.hpp"
+
+#include <cmath>
+#include <cstdlib>
+#include <iostream>
+#include <vector>
+
+int main(int argc, char** argv) {
+    const std::size_t batch_size = (argc > 1) ? static_cast<std::size_t>(std::stoull(argv[1])) : 4096u;
+    const double dt = 0.05;
+    const double accel_std = 0.5;
+
+    std::vector<kf::ekf::original::EkfTrack> in_tracks(batch_size);
+    std::vector<kf::ekf::original::EkfTrack> out_tracks(batch_size);
+    std::vector<kf::ekf::original::EkfMeasurement> meas(batch_size);
+
+    for (std::size_t i = 0; i < batch_size; ++i) {
+        const double x = 120.0 + static_cast<double>(i % 64) * 1.5;
+        const double y = 80.0 + static_cast<double>(i / 64) * 1.5;
+        const double z = 30.0;
+        in_tracks[i].state.value = {x, y, z, 3.0, -2.0, 0.5};
+        in_tracks[i].covariance.A = {4.0, 0.0, 0.0, 0.0, 4.0, 0.0, 0.0, 0.0, 4.0};
+        in_tracks[i].covariance.D = {1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0};
+
+        const double horiz = std::hypot(x, y);
+        const double range = std::hypot(horiz, z);
+        meas[i].valid = true;
+        meas[i].value = {range, std::atan2(y, x), std::atan2(z, horiz)};
+        meas[i].R = {0.5, 0.0, 0.0, 0.0, 1.0e-4, 0.0, 0.0, 0.0, 1.0e-4};
+    }
+
+    kf::common::Stopwatch sw;
+    if (!kf::ekf::original::original_parallel_step(
+            in_tracks.data(), meas.data(), batch_size, dt, accel_std, out_tracks.data())) {
+        std::cerr << "EKF Original CPU parallel batch failed.\n";
+        return 1;
+    }
+    const double elapsed_ms = sw.elapsed_milliseconds();
+
+    std::cout << "[EKF Original CPU Parallel] tracks=" << batch_size
+              << " elapsed_ms=" << elapsed_ms
+              << " track0_x=" << out_tracks[0].state.value[0] << '\n';
+    return 0;
+}
+
+================================================================================
+FILE: apps\ekf\original\ekf_original_cpu_sequential.cpp
+================================================================================
+#include "ekf/original/ekf_original.hpp"
+#include "common/timing.hpp"
+
+#include <cmath>
+#include <cstdlib>
+#include <iostream>
+#include <vector>
+
+int main(int argc, char** argv) {
+    const std::size_t batch_size = (argc > 1) ? static_cast<std::size_t>(std::stoull(argv[1])) : 4096u;
+    const double dt = 0.05;
+    const double accel_std = 0.5;
+
+    std::vector<kf::ekf::original::EkfTrack> tracks(batch_size);
+    std::vector<kf::ekf::original::EkfMeasurement> meas(batch_size);
+
+    for (std::size_t i = 0; i < batch_size; ++i) {
+        const double x = 120.0 + static_cast<double>(i % 64) * 1.5;
+        const double y = 80.0 + static_cast<double>(i / 64) * 1.5;
+        const double z = 30.0;
+        tracks[i].state.value = {x, y, z, 3.0, -2.0, 0.5};
+        tracks[i].covariance.A = {4.0, 0.0, 0.0, 0.0, 4.0, 0.0, 0.0, 0.0, 4.0};
+        tracks[i].covariance.D = {1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0};
+
+        const double horiz = std::hypot(x, y);
+        const double range = std::hypot(horiz, z);
+        meas[i].valid = true;
+        meas[i].value = {range, std::atan2(y, x), std::atan2(z, horiz)};
+        meas[i].R = {0.5, 0.0, 0.0, 0.0, 1.0e-4, 0.0, 0.0, 0.0, 1.0e-4};
+    }
+
+    kf::common::Stopwatch sw;
+    for (std::size_t i = 0; i < batch_size; ++i) {
+        if (!kf::ekf::original::original_sequential_step(tracks[i], meas[i], dt, accel_std)) {
+            std::cerr << "EKF Original CPU sequential update failed at track " << i << '\n';
+            return 1;
+        }
+    }
+    const double elapsed_ms = sw.elapsed_milliseconds();
+
+    std::cout << "[EKF Original CPU Sequential] tracks=" << batch_size
+              << " elapsed_ms=" << elapsed_ms
+              << " track0_x=" << tracks[0].state.value[0] << '\n';
+    return 0;
+}
+
+================================================================================
+FILE: apps\ekf\original\ekf_original_gpu.cu
+================================================================================
+#include "ekf/original/ekf_original_gpu.hpp"
+#include "ekf/upgraded/ekf_upgraded_gpu.hpp"
+#include "common/timing.hpp"
+
+#include <cmath>
+#include <cstdlib>
+#include <iostream>
+#include <vector>
+
+int main(int argc, char** argv) {
+    const std::size_t batch_size = (argc > 1) ? static_cast<std::size_t>(std::stoull(argv[1])) : 16384u;
+    const double dt = 0.05;
+    const double accel_std = 0.5;
+
+    if (!kf::ekf::upgraded::upgraded_cuda_available()) {
+        std::cerr << "CUDA device unavailable for EKF Original GPU.\n";
+        return 1;
+    }
+
+    std::vector<kf::common::EkfTrack> in_tracks(batch_size);
+    std::vector<kf::common::EkfTrack> out_tracks(batch_size);
+    std::vector<kf::common::EkfMeasurement> meas(batch_size);
+
+    for (std::size_t i = 0; i < batch_size; ++i) {
+        const double x = 120.0 + static_cast<double>(i % 64) * 1.5;
+        const double y = 80.0 + static_cast<double>(i / 64) * 1.5;
+        const double z = 30.0;
+        in_tracks[i].state.value = {x, y, z, 3.0, -2.0, 0.5};
+        in_tracks[i].covariance.A = {4.0, 0.0, 0.0, 0.0, 4.0, 0.0, 0.0, 0.0, 4.0};
+        in_tracks[i].covariance.D = {1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0};
+
+        const double horiz = std::hypot(x, y);
+        const double range = std::hypot(horiz, z);
+        meas[i].valid = true;
+        meas[i].value = {range, std::atan2(y, x), std::atan2(z, horiz)};
+        meas[i].R = {0.5, 0.0, 0.0, 0.0, 1.0e-4, 0.0, 0.0, 0.0, 1.0e-4};
+    }
+
+    const kf::ekf::original::GpuBatchOptions opts{dt, accel_std};
+    kf::common::Stopwatch sw;
+    if (kf::ekf::original::original_ekf_gpu_batch(
+            in_tracks.data(), meas.data(), out_tracks.data(), batch_size, opts) != cudaSuccess) {
+        std::cerr << "EKF Original CUDA batch execution failed.\n";
+        return 1;
+    }
+    const double e2e_ms = sw.elapsed_milliseconds();
+
+    std::cout << "[EKF Original GPU] tracks=" << batch_size
+              << " e2e_ms=" << e2e_ms
+              << " track0_x=" << out_tracks[0].state.value[0] << '\n';
+    return 0;
+}
+
+================================================================================
+FILE: apps\ekf\upgraded\ekf_upgraded_cpu_parallel.cpp
+================================================================================
+#include "ekf/upgraded/ekf_upgraded.hpp"
+#include "common/timing.hpp"
+
+#include <cmath>
+#include <cstdlib>
+#include <iostream>
+#include <vector>
+
+int main(int argc, char** argv) {
+    const std::size_t batch_size = (argc > 1) ? static_cast<std::size_t>(std::stoull(argv[1])) : 4096u;
+
+    std::vector<kf::common::EkfTrack> in_tracks(batch_size);
+    std::vector<kf::common::EkfTrack> out_tracks(batch_size);
+    std::vector<kf::common::EkfMeasurement> meas(batch_size);
+
+    for (std::size_t i = 0; i < batch_size; ++i) {
+        const double x = 120.0 + static_cast<double>(i % 64) * 1.5;
+        const double y = 80.0 + static_cast<double>(i / 64) * 1.5;
+        const double z = 30.0;
+        in_tracks[i].state.value = {x, y, z, 3.0, -2.0, 0.5};
+        in_tracks[i].covariance.A = {4.0, 0.0, 0.0, 0.0, 4.0, 0.0, 0.0, 0.0, 4.0};
+        in_tracks[i].covariance.D = {1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0};
+
+        const double horiz = std::hypot(x, y);
+        const double range = std::hypot(horiz, z);
+        meas[i].valid = true;
+        meas[i].value = {range, std::atan2(y, x), std::atan2(z, horiz)};
+        meas[i].R = {0.5, 0.0, 0.0, 0.0, 1.0e-4, 0.0, 0.0, 0.0, 1.0e-4};
+    }
+
+    const kf::ekf::upgraded::Parameters params{0.05, 0.5};
+
+    kf::common::Stopwatch sw;
+    if (!kf::ekf::upgraded::upgraded_parallel_step(
+            in_tracks.data(), meas.data(), batch_size, params, out_tracks.data())) {
+        std::cerr << "EKF Upgraded CPU parallel batch failed.\n";
+        return 1;
+    }
+    const double elapsed_ms = sw.elapsed_milliseconds();
+
+    std::cout << "[EKF Upgraded CPU Parallel] tracks=" << batch_size
+              << " elapsed_ms=" << elapsed_ms
+              << " track0_x=" << out_tracks[0].state.value[0] << '\n';
+    return 0;
+}
+
+================================================================================
+FILE: apps\ekf\upgraded\ekf_upgraded_cpu_sequential.cpp
+================================================================================
+#include "ekf/upgraded/ekf_upgraded.hpp"
+#include "common/timing.hpp"
+
+#include <cmath>
+#include <cstdlib>
+#include <iostream>
+#include <vector>
+
+int main(int argc, char** argv) {
+    const std::size_t batch_size = (argc > 1) ? static_cast<std::size_t>(std::stoull(argv[1])) : 4096u;
+
+    std::vector<kf::common::EkfTrack> tracks(batch_size);
+    std::vector<kf::common::EkfMeasurement> meas(batch_size);
+
+    for (std::size_t i = 0; i < batch_size; ++i) {
+        const double x = 120.0 + static_cast<double>(i % 64) * 1.5;
+        const double y = 80.0 + static_cast<double>(i / 64) * 1.5;
+        const double z = 30.0;
+        tracks[i].state.value = {x, y, z, 3.0, -2.0, 0.5};
+        tracks[i].covariance.A = {4.0, 0.0, 0.0, 0.0, 4.0, 0.0, 0.0, 0.0, 4.0};
+        tracks[i].covariance.D = {1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0};
+
+        const double horiz = std::hypot(x, y);
+        const double range = std::hypot(horiz, z);
+        meas[i].valid = true;
+        meas[i].value = {range, std::atan2(y, x), std::atan2(z, horiz)};
+        meas[i].R = {0.5, 0.0, 0.0, 0.0, 1.0e-4, 0.0, 0.0, 0.0, 1.0e-4};
+    }
+
+    const kf::ekf::upgraded::Parameters params{0.05, 0.5};
+
+    kf::common::Stopwatch sw;
+    for (std::size_t i = 0; i < batch_size; ++i) {
+        if (!kf::ekf::upgraded::upgraded_sequential_step(tracks[i], meas[i], params)) {
+            std::cerr << "EKF Upgraded CPU sequential update failed at track " << i << '\n';
+            return 1;
+        }
+    }
+    const double elapsed_ms = sw.elapsed_milliseconds();
+
+    std::cout << "[EKF Upgraded CPU Sequential] tracks=" << batch_size
+              << " elapsed_ms=" << elapsed_ms
+              << " track0_x=" << tracks[0].state.value[0] << '\n';
+    return 0;
+}
+
+================================================================================
+FILE: apps\ekf\upgraded\ekf_upgraded_gpu.cu
+================================================================================
+#include "ekf/upgraded/ekf_upgraded_gpu.hpp"
+#include "common/timing.hpp"
+
+#include <cmath>
+#include <cstdlib>
+#include <iostream>
+#include <vector>
+
+int main(int argc, char** argv) {
+    const std::size_t batch_size = (argc > 1) ? static_cast<std::size_t>(std::stoull(argv[1])) : 16384u;
+
+    if (!kf::ekf::upgraded::upgraded_cuda_available()) {
+        std::cerr << "CUDA device unavailable for EKF Upgraded GPU.\n";
+        return 1;
+    }
+
+    std::vector<kf::common::EkfTrack> in_tracks(batch_size);
+    std::vector<kf::common::EkfTrack> out_tracks;
+    std::vector<kf::common::EkfMeasurement> meas(batch_size);
+
+    for (std::size_t i = 0; i < batch_size; ++i) {
+        const double x = 120.0 + static_cast<double>(i % 64) * 1.5;
+        const double y = 80.0 + static_cast<double>(i / 64) * 1.5;
+        const double z = 30.0;
+        in_tracks[i].state.value = {x, y, z, 3.0, -2.0, 0.5};
+        in_tracks[i].covariance.A = {4.0, 0.0, 0.0, 0.0, 4.0, 0.0, 0.0, 0.0, 4.0};
+        in_tracks[i].covariance.D = {1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0};
+
+        const double horiz = std::hypot(x, y);
+        const double range = std::hypot(horiz, z);
+        meas[i].valid = true;
+        meas[i].value = {range, std::atan2(y, x), std::atan2(z, horiz)};
+        meas[i].R = {0.5, 0.0, 0.0, 0.0, 1.0e-4, 0.0, 0.0, 0.0, 1.0e-4};
+    }
+
+    const kf::ekf::upgraded::Parameters params{0.05, 0.5};
+
+    double kernel_ms = 0.0;
+    kf::common::Stopwatch sw;
+    if (!kf::ekf::upgraded::upgraded_batch_cuda(in_tracks, meas, params, out_tracks, &kernel_ms)) {
+        std::cerr << "EKF Upgraded CUDA batch execution failed.\n";
+        return 1;
+    }
+    const double e2e_ms = sw.elapsed_milliseconds();
+
+    std::cout << "[EKF Upgraded GPU] tracks=" << batch_size
+              << " kernel_ms=" << kernel_ms
+              << " e2e_ms=" << e2e_ms
+              << " track0_x=" << out_tracks[0].state.value[0] << '\n';
+    return 0;
+}
+

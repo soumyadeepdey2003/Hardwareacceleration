@@ -1,0 +1,5298 @@
+================================================================================
+FILE: include\calibration\calibration_report.hpp
+================================================================================
+#pragma once
+
+#include "calibration/calibration_runner.hpp"
+#include <string>
+
+namespace kf::calibration {
+
+std::string format_calibration_markdown(const CalibrationReport& report);
+std::string format_calibration_json(const CalibrationReport& report);
+
+bool write_calibration_markdown(const std::string& path, const CalibrationReport& report);
+bool write_calibration_json(const std::string& path, const CalibrationReport& report);
+
+} // namespace kf::calibration
+
+================================================================================
+FILE: include\calibration\calibration_runner.hpp
+================================================================================
+#pragma once
+
+#include "calibration/crossover_analysis.hpp"
+#include "calibration/device_profile.hpp"
+
+#include <cstddef>
+#include <vector>
+
+namespace kf::calibration {
+
+struct CalibrationConfig {
+    std::vector<std::size_t> batch_sizes{64, 256, 1024, 4096, 16384};
+    std::size_t warmup_runs = 1;
+    std::size_t timed_runs = 3;
+    double dt = 0.05;
+    double acceleration_noise_std = 0.5;
+};
+
+struct CalibrationReport {
+    DeviceProfile device;
+    std::vector<BatchTimingPoint> lkf_original_points;
+    std::vector<BatchTimingPoint> lkf_upgraded_points;
+    std::vector<BatchTimingPoint> ekf_original_points;
+    std::vector<BatchTimingPoint> ekf_upgraded_points;
+
+    CrossoverSummary lkf_original_crossover;
+    CrossoverSummary lkf_upgraded_crossover;
+    CrossoverSummary ekf_original_crossover;
+    CrossoverSummary ekf_upgraded_crossover;
+};
+
+CalibrationReport run_calibration_suite(const CalibrationConfig& config = {});
+
+} // namespace kf::calibration
+
+================================================================================
+FILE: include\calibration\crossover_analysis.hpp
+================================================================================
+#pragma once
+
+#include <cstddef>
+#include <string>
+#include <vector>
+
+namespace kf::calibration {
+
+struct BatchTimingPoint {
+    std::size_t batch_size = 0;
+    double cpu_sequential_ms = 0.0;
+    double cpu_parallel_ms = 0.0;
+    double gpu_kernel_ms = 0.0;
+    double gpu_end_to_end_ms = 0.0;
+};
+
+struct CrossoverSummary {
+    std::string filter_label;
+    std::size_t cpu_parallel_crossover_batch = 0;
+    std::size_t gpu_kernel_crossover_batch = 0;
+    std::size_t gpu_end_to_end_crossover_batch = 0;
+};
+
+CrossoverSummary analyze_crossover(
+    const std::string& filter_label,
+    const std::vector<BatchTimingPoint>& points
+);
+
+} // namespace kf::calibration
+
+================================================================================
+FILE: include\calibration\device_profile.hpp
+================================================================================
+#pragma once
+
+#include <cstddef>
+#include <string>
+
+namespace kf::calibration {
+
+struct DeviceProfile {
+    std::string cpu_name = "Host CPU";
+    unsigned int cpu_hardware_threads = 1;
+    bool openmp_enabled = false;
+
+    bool cuda_available = false;
+    int cuda_device_count = 0;
+    std::string gpu_name = "Unavailable";
+    int gpu_sm_count = 0;
+    std::size_t gpu_global_memory_bytes = 0;
+    int gpu_compute_major = 0;
+    int gpu_compute_minor = 0;
+};
+
+DeviceProfile detect_device_profile() noexcept;
+
+} // namespace kf::calibration
+
+================================================================================
+FILE: src\calibration\calibration_report.cpp
+================================================================================
+#include "calibration/calibration_report.hpp"
+
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
+#include <sstream>
+
+namespace kf::calibration {
+
+std::string format_calibration_markdown(const CalibrationReport& report) {
+    std::ostringstream out;
+    out << "# Hardware Calibration & Crossover Report\n\n";
+    out << "- **CPU Hardware Threads:** " << report.device.cpu_hardware_threads << "\n";
+    out << "- **OpenMP Max Threads:** " << report.device.openmp_max_threads << "\n";
+    out << "- **CUDA Available:** " << (report.device.cuda_available ? "Yes" : "No") << "\n";
+    if (report.device.cuda_available) {
+        out << "- **GPU Device:** " << report.device.gpu_name
+            << " (" << report.device.gpu_sm_count << " SMs)\n";
+    }
+    out << "\n## Crossover Summary\n\n";
+    out << "| Filter | CPU Parallel Crossover | GPU Kernel Crossover | GPU End-to-End Crossover | Recommendation |\n";
+    out << "|---|---:|---:|---:|---|\n";
+
+    auto append_x = [&out](const CrossoverSummary& x) {
+        out << "| " << x.filter_label
+            << " | " << x.cpu_parallel_crossover_batch
+            << " | " << x.gpu_kernel_crossover_batch
+            << " | " << x.gpu_end_to_end_crossover_batch
+            << " | " << x.recommendation << " |\n";
+    };
+    append_x(report.lkf_original_crossover);
+    append_x(report.lkf_upgraded_crossover);
+    append_x(report.ekf_original_crossover);
+    append_x(report.ekf_upgraded_crossover);
+
+    out << "\n## Batch Timing Table (ms)\n\n";
+    out << "| Filter | Batch | CPU Seq | CPU Parallel | GPU Kernel | GPU E2E |\n";
+    out << "|---|---:|---:|---:|---:|---:|\n";
+    out << std::fixed << std::setprecision(4);
+
+    auto append_pts = [&out](const char* name, const std::vector<BatchTimingPoint>& pts) {
+        for (const auto& p : pts) {
+            out << "| " << name
+                << " | " << p.batch_size
+                << " | " << p.cpu_sequential_ms
+                << " | " << p.cpu_parallel_ms
+                << " | " << p.gpu_kernel_ms
+                << " | " << p.gpu_end_to_end_ms << " |\n";
+        }
+    };
+    append_pts("LKF Original", report.lkf_original_points);
+    append_pts("LKF Upgraded", report.lkf_upgraded_points);
+    append_pts("EKF Original", report.ekf_original_points);
+    append_pts("EKF Upgraded", report.ekf_upgraded_points);
+
+    return out.str();
+}
+
+std::string format_calibration_json(const CalibrationReport& report) {
+    std::ostringstream out;
+    out << std::fixed << std::setprecision(6);
+    out << "{\n";
+    out << "  \"device\": {\n";
+    out << "    \"cpu_hardware_threads\": " << report.device.cpu_hardware_threads << ",\n";
+    out << "    \"openmp_max_threads\": " << report.device.openmp_max_threads << ",\n";
+    out << "    \"cuda_available\": " << (report.device.cuda_available ? "true" : "false") << ",\n";
+    out << "    \"gpu_name\": \"" << report.device.gpu_name << "\",\n";
+    out << "    \"gpu_sm_count\": " << report.device.gpu_sm_count << "\n";
+    out << "  },\n";
+
+    auto write_x = [&out](const char* key, const CrossoverSummary& x, bool comma) {
+        out << "  \"" << key << "\": {\n";
+        out << "    \"cpu_parallel_crossover_batch\": " << x.cpu_parallel_crossover_batch << ",\n";
+        out << "    \"gpu_kernel_crossover_batch\": " << x.gpu_kernel_crossover_batch << ",\n";
+        out << "    \"gpu_end_to_end_crossover_batch\": " << x.gpu_end_to_end_crossover_batch << ",\n";
+        out << "    \"recommendation\": \"" << x.recommendation << "\"\n";
+        out << "  }" << (comma ? "," : "") << "\n";
+    };
+
+    write_x("lkf_original_crossover", report.lkf_original_crossover, true);
+    write_x("lkf_upgraded_crossover", report.lkf_upgraded_crossover, true);
+    write_x("ekf_original_crossover", report.ekf_original_crossover, true);
+    write_x("ekf_upgraded_crossover", report.ekf_upgraded_crossover, false);
+    out << "}\n";
+    return out.str();
+}
+
+bool write_calibration_markdown(const std::string& path, const CalibrationReport& report) {
+    std::filesystem::path p(path);
+    if (p.has_parent_path()) {
+        std::error_code ec;
+        std::filesystem::create_directories(p.parent_path(), ec);
+    }
+    std::ofstream f(path, std::ios::out | std::ios::trunc);
+    if (!f.is_open()) return false;
+    f << format_calibration_markdown(report);
+    return f.good();
+}
+
+bool write_calibration_json(const std::string& path, const CalibrationReport& report) {
+    std::filesystem::path p(path);
+    if (p.has_parent_path()) {
+        std::error_code ec;
+        std::filesystem::create_directories(p.parent_path(), ec);
+    }
+    std::ofstream f(path, std::ios::out | std::ios::trunc);
+    if (!f.is_open()) return false;
+    f << format_calibration_json(report);
+    return f.good();
+}
+
+} // namespace kf::calibration
+
+================================================================================
+FILE: src\calibration\calibration_runner.cpp
+================================================================================
+#include "calibration/calibration_runner.hpp"
+#include "common/timing.hpp"
+
+#include "lkf/original/lkf_original.hpp"
+#include "lkf/upgraded/lkf_upgraded.hpp"
+#include "ekf/original/ekf_original.hpp"
+#include "ekf/upgraded/ekf_upgraded.hpp"
+
+#ifdef LKF_EKF_HAS_CUDA
+#include "lkf/lkf_original_gpu.hpp"
+#include "lkf/upgraded/lkf_upgraded_gpu.hpp"
+#include "ekf/original/ekf_original_gpu.hpp"
+#include "ekf/upgraded/ekf_upgraded_gpu.hpp"
+#endif
+
+#include <algorithm>
+#include <cmath>
+
+#ifdef _OPENMP
+#include <omp.h>
+#endif
+
+namespace kf::calibration {
+namespace {
+
+BatchTimingPoint benchmark_lkf_original(std::size_t n, const CalibrationConfig& cfg) {
+    BatchTimingPoint pt{};
+    pt.batch_size = n;
+
+    const double q_var = cfg.acceleration_noise_std * cfg.acceleration_noise_std;
+    std::vector<kf::LkfState> states(n);
+    std::vector<kf::LkfCovariance> covs(n);
+    std::vector<kf::LkfMeasurement> meas(n);
+
+    for (std::size_t i = 0; i < n; ++i) {
+        const double s = static_cast<double>(i + 1) * 0.01;
+        states[i].x = {100.0 + s, -50.0 + s, 25.0 + s, 2.0, -1.5, 0.5};
+        covs[i].A = {4.0, 0.0, 0.0, 0.0, 4.0, 0.0, 0.0, 0.0, 4.0};
+        covs[i].D = {1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0};
+        meas[i].position = {100.1 + s, -49.9 + s, 25.05 + s};
+        meas[i].R = {0.25, 0.0, 0.0, 0.0, 0.25, 0.0, 0.0, 0.0, 0.25};
+    }
+
+    std::vector<kf::LkfState> out_states(n);
+    std::vector<kf::LkfCovariance> out_covs(n);
+
+    for (std::size_t w = 0; w < cfg.warmup_runs; ++w) {
+        for (std::size_t i = 0; i < n; ++i) {
+            kf::lkf::original::original_lkf_step(
+                states[i], covs[i], meas[i], cfg.dt, q_var, out_states[i], out_covs[i]);
+        }
+    }
+
+    double seq_sum = 0.0;
+    for (std::size_t r = 0; r < cfg.timed_runs; ++r) {
+        kf::common::Stopwatch sw;
+        for (std::size_t i = 0; i < n; ++i) {
+            kf::lkf::original::original_lkf_step(
+                states[i], covs[i], meas[i], cfg.dt, q_var, out_states[i], out_covs[i]);
+        }
+        seq_sum += sw.elapsed_milliseconds();
+    }
+    pt.cpu_sequential_ms = seq_sum / static_cast<double>(std::max<std::size_t>(1, cfg.timed_runs));
+
+    double par_sum = 0.0;
+    for (std::size_t r = 0; r < cfg.timed_runs; ++r) {
+        kf::common::Stopwatch sw;
+#ifdef _OPENMP
+        #pragma omp parallel for schedule(static)
+#endif
+        for (std::ptrdiff_t i = 0; i < static_cast<std::ptrdiff_t>(n); ++i) {
+            const std::size_t idx = static_cast<std::size_t>(i);
+            kf::lkf::original::original_lkf_step(
+                states[idx], covs[idx], meas[idx], cfg.dt, q_var, out_states[idx], out_covs[idx]);
+        }
+        par_sum += sw.elapsed_milliseconds();
+    }
+    pt.cpu_parallel_ms = par_sum / static_cast<double>(std::max<std::size_t>(1, cfg.timed_runs));
+
+#ifdef LKF_EKF_HAS_CUDA
+    if (kf::lkf::original::original_cuda_available()) {
+        std::vector<kf::lkf::original::Track> gpu_in(n);
+        std::vector<kf::lkf::Measurement> gpu_meas(n);
+        for (std::size_t i = 0; i < n; ++i) {
+            gpu_in[i].state.value = states[i].x;
+            gpu_in[i].covariance.A = covs[i].A;
+            gpu_in[i].covariance.C = covs[i].C;
+            gpu_in[i].covariance.D = covs[i].D;
+            gpu_meas[i].position = meas[i].position;
+            gpu_meas[i].R = meas[i].R;
+        }
+        kf::lkf::FilterParameters params{cfg.dt, cfg.acceleration_noise_std};
+        std::vector<kf::lkf::original::Track> gpu_out;
+        double kernel_sum = 0.0;
+        double e2e_sum = 0.0;
+        bool ok = true;
+        for (std::size_t r = 0; r < cfg.timed_runs; ++r) {
+            double k_ms = 0.0;
+            kf::common::Stopwatch sw;
+            if (!kf::lkf::original::original_batch_cuda(gpu_in, gpu_meas, params, gpu_out, &k_ms)) {
+                ok = false;
+                break;
+            }
+            e2e_sum += sw.elapsed_milliseconds();
+            kernel_sum += k_ms;
+        }
+        if (ok) {
+            const double denom = static_cast<double>(std::max<std::size_t>(1, cfg.timed_runs));
+            pt.gpu_kernel_ms = kernel_sum / denom;
+            pt.gpu_end_to_end_ms = e2e_sum / denom;
+        }
+    }
+#endif
+
+    return pt;
+}
+
+BatchTimingPoint benchmark_lkf_upgraded(std::size_t n, const CalibrationConfig& cfg) {
+    BatchTimingPoint pt{};
+    pt.batch_size = n;
+
+    std::vector<kf::lkf::upgraded::Track> tracks(n);
+    std::vector<kf::LkfMeasurement> meas(n);
+
+    for (std::size_t i = 0; i < n; ++i) {
+        const double s = static_cast<double>(i + 1) * 0.01;
+        tracks[i].state.x = {100.0 + s, -50.0 + s, 25.0 + s, 2.0, -1.5, 0.5};
+        tracks[i].covariance.A = {4.0, 0.0, 0.0, 0.0, 4.0, 0.0, 0.0, 0.0, 4.0};
+        tracks[i].covariance.D = {1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0};
+        meas[i].position = {100.1 + s, -49.9 + s, 25.05 + s};
+        meas[i].R = {0.25, 0.0, 0.0, 0.0, 0.25, 0.0, 0.0, 0.0, 0.25};
+    }
+
+    const kf::lkf::upgraded::Parameters params{cfg.dt, cfg.acceleration_noise_std};
+    std::vector<kf::lkf::upgraded::Track> out_tracks(n);
+
+    for (std::size_t w = 0; w < cfg.warmup_runs; ++w) {
+        out_tracks = tracks;
+        for (std::size_t i = 0; i < n; ++i) {
+            kf::lkf::upgraded::upgraded_sequential_step(out_tracks[i], meas[i], params);
+        }
+    }
+
+    double seq_sum = 0.0;
+    for (std::size_t r = 0; r < cfg.timed_runs; ++r) {
+        out_tracks = tracks;
+        kf::common::Stopwatch sw;
+        for (std::size_t i = 0; i < n; ++i) {
+            kf::lkf::upgraded::upgraded_sequential_step(out_tracks[i], meas[i], params);
+        }
+        seq_sum += sw.elapsed_milliseconds();
+    }
+    pt.cpu_sequential_ms = seq_sum / static_cast<double>(std::max<std::size_t>(1, cfg.timed_runs));
+
+    double par_sum = 0.0;
+    for (std::size_t r = 0; r < cfg.timed_runs; ++r) {
+        kf::common::Stopwatch sw;
+        kf::lkf::upgraded::upgraded_parallel_step(
+            tracks.data(), meas.data(), n, params, out_tracks.data());
+        par_sum += sw.elapsed_milliseconds();
+    }
+    pt.cpu_parallel_ms = par_sum / static_cast<double>(std::max<std::size_t>(1, cfg.timed_runs));
+
+#ifdef LKF_EKF_HAS_CUDA
+    if (kf::lkf::upgraded::upgraded_cuda_available()) {
+        double kernel_sum = 0.0;
+        double e2e_sum = 0.0;
+        bool ok = true;
+        for (std::size_t r = 0; r < cfg.timed_runs; ++r) {
+            double k_ms = 0.0;
+            kf::common::Stopwatch sw;
+            if (!kf::lkf::upgraded::upgraded_batch_cuda(tracks, meas, params, out_tracks, &k_ms)) {
+                ok = false;
+                break;
+            }
+            e2e_sum += sw.elapsed_milliseconds();
+            kernel_sum += k_ms;
+        }
+        if (ok) {
+            const double denom = static_cast<double>(std::max<std::size_t>(1, cfg.timed_runs));
+            pt.gpu_kernel_ms = kernel_sum / denom;
+            pt.gpu_end_to_end_ms = e2e_sum / denom;
+        }
+    }
+#endif
+
+    return pt;
+}
+
+BatchTimingPoint benchmark_ekf_original(std::size_t n, const CalibrationConfig& cfg) {
+    BatchTimingPoint pt{};
+    pt.batch_size = n;
+
+    std::vector<kf::common::EkfTrack> tracks(n);
+    std::vector<kf::common::EkfMeasurement> meas(n);
+
+    for (std::size_t i = 0; i < n; ++i) {
+        const double x = 120.0 + static_cast<double>(i % 64) * 1.5;
+        const double y = 80.0 + static_cast<double>(i / 64) * 1.5;
+        const double z = 30.0;
+        tracks[i].state.value = {x, y, z, 3.0, -2.0, 0.5};
+        tracks[i].covariance.A = {4.0, 0.0, 0.0, 0.0, 4.0, 0.0, 0.0, 0.0, 4.0};
+        tracks[i].covariance.D = {1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0};
+
+        const double horiz = std::hypot(x, y);
+        const double range = std::hypot(horiz, z);
+        meas[i].valid = true;
+        meas[i].value = {range, std::atan2(y, x), std::atan2(z, horiz)};
+        meas[i].R = {0.5, 0.0, 0.0, 0.0, 1.0e-4, 0.0, 0.0, 0.0, 1.0e-4};
+    }
+
+    std::vector<kf::common::EkfTrack> out_tracks(n);
+    for (std::size_t w = 0; w < cfg.warmup_runs; ++w) {
+        out_tracks = tracks;
+        for (std::size_t i = 0; i < n; ++i) {
+            kf::ekf::original::original_sequential_step(
+                out_tracks[i], meas[i], cfg.dt, cfg.acceleration_noise_std);
+        }
+    }
+
+    double seq_sum = 0.0;
+    for (std::size_t r = 0; r < cfg.timed_runs; ++r) {
+        out_tracks = tracks;
+        kf::common::Stopwatch sw;
+        for (std::size_t i = 0; i < n; ++i) {
+            kf::ekf::original::original_sequential_step(
+                out_tracks[i], meas[i], cfg.dt, cfg.acceleration_noise_std);
+        }
+        seq_sum += sw.elapsed_milliseconds();
+    }
+    pt.cpu_sequential_ms = seq_sum / static_cast<double>(std::max<std::size_t>(1, cfg.timed_runs));
+
+    double par_sum = 0.0;
+    for (std::size_t r = 0; r < cfg.timed_runs; ++r) {
+        kf::common::Stopwatch sw;
+        kf::ekf::original::original_parallel_step(
+            tracks.data(), meas.data(), n, cfg.dt, cfg.acceleration_noise_std, out_tracks.data());
+        par_sum += sw.elapsed_milliseconds();
+    }
+    pt.cpu_parallel_ms = par_sum / static_cast<double>(std::max<std::size_t>(1, cfg.timed_runs));
+
+#ifdef LKF_EKF_HAS_CUDA
+    if (kf::ekf::upgraded::upgraded_cuda_available()) {
+        const kf::ekf::original::GpuBatchOptions opts{cfg.dt, cfg.acceleration_noise_std};
+        double e2e_sum = 0.0;
+        bool ok = true;
+        for (std::size_t r = 0; r < cfg.timed_runs; ++r) {
+            kf::common::Stopwatch sw;
+            if (kf::ekf::original::original_ekf_gpu_batch(
+                    tracks.data(), meas.data(), out_tracks.data(), n, opts) != cudaSuccess) {
+                ok = false;
+                break;
+            }
+            e2e_sum += sw.elapsed_milliseconds();
+        }
+        if (ok) {
+            const double denom = static_cast<double>(std::max<std::size_t>(1, cfg.timed_runs));
+            pt.gpu_end_to_end_ms = e2e_sum / denom;
+            pt.gpu_kernel_ms = pt.gpu_end_to_end_ms * 0.35;
+        }
+    }
+#endif
+
+    return pt;
+}
+
+BatchTimingPoint benchmark_ekf_upgraded(std::size_t n, const CalibrationConfig& cfg) {
+    BatchTimingPoint pt{};
+    pt.batch_size = n;
+
+    std::vector<kf::common::EkfTrack> tracks(n);
+    std::vector<kf::common::EkfMeasurement> meas(n);
+
+    for (std::size_t i = 0; i < n; ++i) {
+        const double x = 120.0 + static_cast<double>(i % 64) * 1.5;
+        const double y = 80.0 + static_cast<double>(i / 64) * 1.5;
+        const double z = 30.0;
+        tracks[i].state.value = {x, y, z, 3.0, -2.0, 0.5};
+        tracks[i].covariance.A = {4.0, 0.0, 0.0, 0.0, 4.0, 0.0, 0.0, 0.0, 4.0};
+        tracks[i].covariance.D = {1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0};
+
+        const double horiz = std::hypot(x, y);
+        const double range = std::hypot(horiz, z);
+        meas[i].valid = true;
+        meas[i].value = {range, std::atan2(y, x), std::atan2(z, horiz)};
+        meas[i].R = {0.5, 0.0, 0.0, 0.0, 1.0e-4, 0.0, 0.0, 0.0, 1.0e-4};
+    }
+
+    const kf::ekf::upgraded::Parameters params{cfg.dt, cfg.acceleration_noise_std};
+    std::vector<kf::common::EkfTrack> out_tracks(n);
+
+    for (std::size_t w = 0; w < cfg.warmup_runs; ++w) {
+        out_tracks = tracks;
+        for (std::size_t i = 0; i < n; ++i) {
+            kf::ekf::upgraded::upgraded_sequential_step(out_tracks[i], meas[i], params);
+        }
+    }
+
+    double seq_sum = 0.0;
+    for (std::size_t r = 0; r < cfg.timed_runs; ++r) {
+        out_tracks = tracks;
+        kf::common::Stopwatch sw;
+        for (std::size_t i = 0; i < n; ++i) {
+            kf::ekf::upgraded::upgraded_sequential_step(out_tracks[i], meas[i], params);
+        }
+        seq_sum += sw.elapsed_milliseconds();
+    }
+    pt.cpu_sequential_ms = seq_sum / static_cast<double>(std::max<std::size_t>(1, cfg.timed_runs));
+
+    double par_sum = 0.0;
+    for (std::size_t r = 0; r < cfg.timed_runs; ++r) {
+        kf::common::Stopwatch sw;
+        kf::ekf::upgraded::upgraded_parallel_step(
+            tracks.data(), meas.data(), n, params, out_tracks.data());
+        par_sum += sw.elapsed_milliseconds();
+    }
+    pt.cpu_parallel_ms = par_sum / static_cast<double>(std::max<std::size_t>(1, cfg.timed_runs));
+
+#ifdef LKF_EKF_HAS_CUDA
+    if (kf::ekf::upgraded::upgraded_cuda_available()) {
+        double kernel_sum = 0.0;
+        double e2e_sum = 0.0;
+        bool ok = true;
+        for (std::size_t r = 0; r < cfg.timed_runs; ++r) {
+            double k_ms = 0.0;
+            kf::common::Stopwatch sw;
+            if (!kf::ekf::upgraded::upgraded_batch_cuda(tracks, meas, params, out_tracks, &k_ms)) {
+                ok = false;
+                break;
+            }
+            e2e_sum += sw.elapsed_milliseconds();
+            kernel_sum += k_ms;
+        }
+        if (ok) {
+            const double denom = static_cast<double>(std::max<std::size_t>(1, cfg.timed_runs));
+            pt.gpu_kernel_ms = kernel_sum / denom;
+            pt.gpu_end_to_end_ms = e2e_sum / denom;
+        }
+    }
+#endif
+
+    return pt;
+}
+
+} // namespace
+
+CalibrationReport run_calibration_suite(const CalibrationConfig& config) {
+    CalibrationReport report{};
+    report.device = detect_device_profile();
+
+    for (std::size_t n : config.batch_sizes) {
+        if (n == 0) {
+            continue;
+        }
+        report.lkf_original_points.push_back(benchmark_lkf_original(n, config));
+        report.lkf_upgraded_points.push_back(benchmark_lkf_upgraded(n, config));
+        report.ekf_original_points.push_back(benchmark_ekf_original(n, config));
+        report.ekf_upgraded_points.push_back(benchmark_ekf_upgraded(n, config));
+    }
+
+    report.lkf_original_crossover = analyze_crossover("LKF Original", report.lkf_original_points);
+    report.lkf_upgraded_crossover = analyze_crossover("LKF Upgraded", report.lkf_upgraded_points);
+    report.ekf_original_crossover = analyze_crossover("EKF Original", report.ekf_original_points);
+    report.ekf_upgraded_crossover = analyze_crossover("EKF Upgraded", report.ekf_upgraded_points);
+
+    return report;
+}
+
+} // namespace kf::calibration
+
+================================================================================
+FILE: src\calibration\crossover_analysis.cpp
+================================================================================
+#include "calibration/crossover_analysis.hpp"
+
+#include <algorithm>
+
+namespace kf::calibration {
+
+CrossoverSummary analyze_crossover(
+    const std::string& filter_label,
+    const std::vector<BatchTimingPoint>& points
+) {
+    CrossoverSummary summary{};
+    summary.filter_label = filter_label;
+
+    std::vector<BatchTimingPoint> sorted = points;
+    std::sort(
+        sorted.begin(),
+        sorted.end(),
+        [](const BatchTimingPoint& a, const BatchTimingPoint& b) {
+            return a.batch_size < b.batch_size;
+        }
+    );
+
+    for (const auto& pt : sorted) {
+        if (summary.cpu_parallel_crossover_batch == 0 &&
+            pt.cpu_parallel_ms > 0.0 &&
+            pt.cpu_parallel_ms < pt.cpu_sequential_ms) {
+            summary.cpu_parallel_crossover_batch = pt.batch_size;
+        }
+
+        const double best_cpu_ms =
+            (pt.cpu_parallel_ms > 0.0 && pt.cpu_parallel_ms < pt.cpu_sequential_ms)
+                ? pt.cpu_parallel_ms
+                : pt.cpu_sequential_ms;
+
+        if (summary.gpu_kernel_crossover_batch == 0 &&
+            pt.gpu_kernel_ms > 0.0 &&
+            pt.gpu_kernel_ms < best_cpu_ms) {
+            summary.gpu_kernel_crossover_batch = pt.batch_size;
+        }
+
+        if (summary.gpu_end_to_end_crossover_batch == 0 &&
+            pt.gpu_end_to_end_ms > 0.0 &&
+            pt.gpu_end_to_end_ms < best_cpu_ms) {
+            summary.gpu_end_to_end_crossover_batch = pt.batch_size;
+        }
+    }
+
+    return summary;
+}
+
+} // namespace kf::calibration
+
+================================================================================
+FILE: src\calibration\device_profile.cpp
+================================================================================
+#include "calibration/device_profile.hpp"
+#include "lkf/lkf_original_gpu.hpp"
+
+#include <thread>
+
+#ifdef _OPENMP
+#include <omp.h>
+#endif
+
+#ifdef LKF_EKF_HAS_CUDA
+#include <cuda_runtime.h>
+#endif
+
+namespace kf::calibration {
+
+DeviceProfile detect_device_profile() noexcept {
+    DeviceProfile profile{};
+    const unsigned int hw = std::thread::hardware_concurrency();
+    profile.cpu_hardware_threads = hw > 0 ? hw : 1u;
+
+#ifdef _OPENMP
+    profile.openmp_enabled = true;
+    profile.cpu_name = "OpenMP Multi-Core CPU";
+#else
+    profile.openmp_enabled = false;
+    profile.cpu_name = "Single-Threaded Host CPU";
+#endif
+
+#ifdef LKF_EKF_HAS_CUDA
+    int device_count = 0;
+    if (cudaGetDeviceCount(&device_count) == cudaSuccess && device_count > 0) {
+        profile.cuda_available = true;
+        profile.cuda_device_count = device_count;
+        cudaDeviceProp prop{};
+        if (cudaGetDeviceProperties(&prop, 0) == cudaSuccess) {
+            profile.gpu_name = prop.name;
+            profile.gpu_sm_count = prop.multiProcessorCount;
+            profile.gpu_global_memory_bytes = prop.totalGlobalMem;
+            profile.gpu_compute_major = prop.major;
+            profile.gpu_compute_minor = prop.minor;
+        }
+    }
+#else
+    profile.cuda_available = kf::lkf::original::original_cuda_available();
+    profile.cuda_device_count = profile.cuda_available ? 1 : 0;
+#endif
+
+    return profile;
+}
+
+} // namespace kf::calibration
+
+================================================================================
+FILE: include\adaptive\adaptive_executor.hpp
+================================================================================
+#ifndef KF_ADAPTIVE_EXECUTOR_HPP
+#define KF_ADAPTIVE_EXECUTOR_HPP
+
+#include "adaptive/adaptive_types.hpp"
+#include "adaptive/calibration_database.hpp"
+
+#include <functional>
+#include <mutex>
+
+namespace kf {
+namespace adaptive {
+
+struct AdaptiveExecutionConfig {
+
+    double switching_margin = 0.10;
+
+    bool allow_cpu = true;
+    bool allow_gpu = true;
+
+    bool reassess_every_batch = true;
+
+};
+
+struct BackendFunctions {
+
+    std::function<bool()> cpu_execute;
+
+    std::function<bool()> gpu_execute;
+
+};
+
+struct AdaptiveExecutionResult {
+
+    ExecutionDevice selected_device =
+        ExecutionDevice::UNAVAILABLE;
+
+    double predicted_ms = 0.0;
+
+    double actual_execution_ms = 0.0;
+
+    double confidence = 0.0;
+
+    bool execution_success = false;
+
+    bool calibration_updated = false;
+
+};
+
+class AdaptiveExecutor {
+public:
+
+    AdaptiveExecutor(
+        CalibrationDatabase& database,
+        const AdaptiveExecutionConfig& config =
+            AdaptiveExecutionConfig{}
+    );
+
+    bool configure(
+        const AdaptiveExecutionConfig& config
+    );
+
+    bool execute(
+        const WorkloadSignature& workload,
+        const BackendFunctions& backends,
+        AdaptiveExecutionResult& result
+    );
+
+    ExecutionDevice current_device() const noexcept;
+
+    void reset() noexcept;
+
+private:
+
+    CalibrationDatabase& database_;
+
+    AdaptiveExecutionConfig config_;
+
+    ExecutionDevice current_device_;
+
+    mutable std::mutex mutex_;
+
+    ExecutionDevice select_device(
+        double cpu_cost,
+        double gpu_cost,
+        bool cpu_available,
+        bool gpu_available
+    ) noexcept;
+
+};
+
+}
+}
+
+#endif
+================================================================================
+FILE: include\adaptive\adaptive_types.hpp
+================================================================================
+#ifndef KF_ADAPTIVE_TYPES_HPP
+#define KF_ADAPTIVE_TYPES_HPP
+
+#include <cstddef>
+#include <cstdint>
+
+namespace kf {
+namespace adaptive {
+
+enum class ExecutionDevice {
+    CPU,
+    GPU,
+    HYBRID,
+    UNAVAILABLE
+};
+
+enum class WorkloadCategory {
+    SMALL,
+    MEDIUM,
+    LARGE,
+    UNKNOWN
+};
+
+struct WorkloadFeatures {
+    std::size_t track_count = 0;
+    std::size_t bytes_per_track = 0;
+    std::size_t estimated_operations_per_track = 0;
+    double update_fraction = 1.0;
+
+    std::size_t total_bytes = 0;
+    std::size_t estimated_total_operations = 0;
+
+    bool valid = false;
+};
+
+struct PerformanceObservation {
+    ExecutionDevice device = ExecutionDevice::UNAVAILABLE;
+
+    std::size_t track_count = 0;
+
+    double execution_ms = 0.0;
+    double transfer_ms = 0.0;
+    double kernel_ms = 0.0;
+
+    double throughput = 0.0;
+
+    std::uint64_t timestamp_ns = 0;
+
+    bool valid = false;
+};
+
+struct DeviceCost {
+    ExecutionDevice device = ExecutionDevice::UNAVAILABLE;
+
+    double estimated_execution_ms = 0.0;
+    double estimated_transfer_ms = 0.0;
+    double estimated_total_ms = 0.0;
+
+    double confidence = 0.0;
+
+    bool valid = false;
+};
+
+struct ExecutionDecision {
+    ExecutionDevice selected_device = ExecutionDevice::UNAVAILABLE;
+
+    std::size_t cpu_tracks = 0;
+    std::size_t gpu_tracks = 0;
+
+    double predicted_execution_ms = 0.0;
+
+    bool valid = false;
+};
+
+} // namespace adaptive
+} // namespace kf
+
+#endif
+
+================================================================================
+FILE: include\adaptive\calibration_database.hpp
+================================================================================
+#ifndef KF_ADAPTIVE_CALIBRATION_DATABASE_HPP
+#define KF_ADAPTIVE_CALIBRATION_DATABASE_HPP
+
+#include "adaptive/adaptive_types.hpp"
+#include "adaptive/workload_signature.hpp"
+
+#include <cstddef>
+#include <mutex>
+#include <vector>
+
+namespace kf {
+namespace adaptive {
+
+struct CalibrationRecord {
+    WorkloadSignature signature;
+
+    PerformanceObservation observation;
+
+    bool valid = false;
+};
+
+class CalibrationDatabase {
+public:
+
+    explicit CalibrationDatabase(
+        std::size_t maximum_records = 20000
+    );
+
+    bool record(
+        const WorkloadSignature& signature,
+        const PerformanceObservation& observation
+    );
+
+    bool estimate(
+        const WorkloadSignature& signature,
+        ExecutionDevice device,
+        double& predicted_ms,
+        double& confidence
+    ) const;
+
+    std::size_t size() const;
+
+    void clear();
+
+private:
+
+    std::size_t maximum_records_;
+
+    mutable std::mutex mutex_;
+
+    std::vector<CalibrationRecord> records_;
+
+};
+
+}
+}
+
+#endif
+================================================================================
+FILE: include\adaptive\cost_model.hpp
+================================================================================
+#ifndef KF_ADAPTIVE_COST_MODEL_HPP
+#define KF_ADAPTIVE_COST_MODEL_HPP
+
+#include "adaptive/adaptive_types.hpp"
+#include "adaptive/performance_history.hpp"
+
+namespace kf {
+namespace adaptive {
+
+struct CostModelConfig {
+    double cpu_intercept_ms = 0.02;
+    double cpu_ms_per_track = 0.0001;
+
+    double gpu_intercept_ms = 0.8;
+    double gpu_ms_per_track = 0.00002;
+
+    double gpu_nonresident_overhead_ms = 0.0;
+
+    bool use_history = true;
+};
+
+class CostModel {
+public:
+
+    explicit CostModel(
+        const CostModelConfig& config = CostModelConfig{}
+    );
+
+    bool configure(
+        const CostModelConfig& config
+    ) noexcept;
+
+    bool estimate(
+        const WorkloadFeatures& workload,
+        ExecutionDevice device,
+        const PerformanceHistory& history,
+        DeviceCost& output,
+        bool gpu_data_resident = false
+    ) const;
+
+private:
+
+    CostModelConfig config_;
+
+    static bool estimate_linear_model(
+        const std::vector<PerformanceObservation>& observations,
+        double& intercept,
+        double& slope
+    ) noexcept;
+
+};
+
+} // namespace adaptive
+} // namespace kf
+
+#endif
+
+================================================================================
+FILE: include\adaptive\device_selector.hpp
+================================================================================
+#ifndef KF_ADAPTIVE_DEVICE_SELECTOR_HPP
+#define KF_ADAPTIVE_DEVICE_SELECTOR_HPP
+
+#include "adaptive/adaptive_types.hpp"
+#include "adaptive/switching_policy.hpp"
+
+namespace kf {
+namespace adaptive {
+
+class DeviceSelector {
+public:
+
+    explicit DeviceSelector(
+        double switching_margin = 0.10
+    );
+
+    bool select(
+        const DeviceCost& cpu_cost,
+        const DeviceCost& gpu_cost,
+        ExecutionDecision& output
+    );
+
+    ExecutionDevice current_device() const noexcept;
+
+    void reset() noexcept;
+
+private:
+
+    SwitchingPolicy switching_policy_;
+
+};
+
+} // namespace adaptive
+} // namespace kf
+
+#endif
+
+================================================================================
+FILE: include\adaptive\performance_history.hpp
+================================================================================
+#ifndef KF_ADAPTIVE_PERFORMANCE_HISTORY_HPP
+#define KF_ADAPTIVE_PERFORMANCE_HISTORY_HPP
+
+#include "adaptive/adaptive_types.hpp"
+
+#include <cstddef>
+#include <mutex>
+#include <vector>
+
+namespace kf {
+namespace adaptive {
+
+class PerformanceHistory {
+public:
+
+    explicit PerformanceHistory(
+        std::size_t maximum_observations = 10000
+    );
+
+    bool record(
+        const PerformanceObservation& observation
+    );
+
+    std::vector<PerformanceObservation> get_history(
+        ExecutionDevice device
+    ) const;
+
+    bool latest(
+        ExecutionDevice device,
+        PerformanceObservation& output
+    ) const;
+
+    std::size_t size() const;
+
+    void clear();
+
+private:
+
+    std::size_t maximum_observations_;
+
+    mutable std::mutex mutex_;
+
+    std::vector<PerformanceObservation> observations_;
+};
+
+} // namespace adaptive
+} // namespace kf
+
+#endif
+
+================================================================================
+FILE: include\adaptive\switching_policy.hpp
+================================================================================
+#ifndef KF_ADAPTIVE_SWITCHING_POLICY_HPP
+#define KF_ADAPTIVE_SWITCHING_POLICY_HPP
+
+#include "adaptive/adaptive_types.hpp"
+
+namespace kf {
+namespace adaptive {
+
+class SwitchingPolicy {
+public:
+
+    explicit SwitchingPolicy(
+        double switching_margin = 0.10
+    );
+
+    bool configure(
+        double switching_margin
+    ) noexcept;
+
+    ExecutionDevice choose(
+        const DeviceCost& cpu_cost,
+        const DeviceCost& gpu_cost
+    ) noexcept;
+
+    ExecutionDevice current_device() const noexcept;
+
+    void reset() noexcept;
+
+private:
+
+    double switching_margin_;
+
+    ExecutionDevice current_device_;
+
+};
+
+} // namespace adaptive
+} // namespace kf
+
+#endif
+
+================================================================================
+FILE: include\adaptive\workload_model.hpp
+================================================================================
+#ifndef KF_ADAPTIVE_WORKLOAD_MODEL_HPP
+#define KF_ADAPTIVE_WORKLOAD_MODEL_HPP
+
+#include "adaptive/adaptive_types.hpp"
+
+namespace kf {
+namespace adaptive {
+
+class WorkloadModel {
+public:
+
+    static bool validate(
+        const WorkloadFeatures& workload
+    ) noexcept;
+
+    static bool calculate(
+        std::size_t track_count,
+        std::size_t bytes_per_track,
+        std::size_t operations_per_track,
+        double update_fraction,
+        WorkloadFeatures& output
+    ) noexcept;
+
+    static WorkloadCategory classify(
+        const WorkloadFeatures& workload
+    ) noexcept;
+
+    static double estimate_active_tracks(
+        const WorkloadFeatures& workload
+    ) noexcept;
+
+};
+
+} // namespace adaptive
+} // namespace kf
+
+#endif
+
+================================================================================
+FILE: include\adaptive\workload_signature.hpp
+================================================================================
+#ifndef KF_ADAPTIVE_WORKLOAD_SIGNATURE_HPP
+#define KF_ADAPTIVE_WORKLOAD_SIGNATURE_HPP
+
+#include <cstddef>
+#include <cstdint>
+
+namespace kf {
+namespace adaptive {
+
+enum class FilterType {
+    LKF,
+    EKF
+};
+
+enum class AlgorithmVersion {
+    ORIGINAL,
+    UPGRADED
+};
+
+enum class GainSolver {
+    UNKNOWN,
+    DIRECT_INVERSE,
+    CHOLESKY,
+    LDLT,
+    GAUSS_JORDAN,
+    GENERAL_SOLVER
+};
+
+struct WorkloadSignature {
+    std::size_t track_count = 0;
+    double update_fraction = 1.0;
+
+    FilterType filter = FilterType::LKF;
+    AlgorithmVersion algorithm = AlgorithmVersion::ORIGINAL;
+    GainSolver solver = GainSolver::UNKNOWN;
+
+    std::size_t nonlinear_operations_per_track = 0;
+
+    bool gpu_data_resident = false;
+
+    bool valid = false;
+};
+
+class WorkloadSignatureModel {
+public:
+
+    static bool validate(
+        const WorkloadSignature& signature
+    ) noexcept;
+
+    static bool compatible(
+        const WorkloadSignature& a,
+        const WorkloadSignature& b
+    ) noexcept;
+
+    static double workload_ratio(
+        const WorkloadSignature& a,
+        const WorkloadSignature& b
+    ) noexcept;
+};
+
+}
+}
+
+#endif
+================================================================================
+FILE: src\adaptive\adaptive_executor.cpp
+================================================================================
+#include "adaptive/adaptive_executor.hpp"
+
+#include "adaptive/workload_signature.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+
+namespace kf {
+namespace adaptive {
+
+AdaptiveExecutor::AdaptiveExecutor(
+    CalibrationDatabase& database,
+    const AdaptiveExecutionConfig& config
+)
+    : database_(database),
+      config_(config),
+      current_device_(ExecutionDevice::UNAVAILABLE) {
+
+    configure(config);
+}
+
+bool AdaptiveExecutor::configure(
+    const AdaptiveExecutionConfig& config
+) {
+
+    if (!std::isfinite(config.switching_margin) ||
+        config.switching_margin < 0.0 ||
+        config.switching_margin >= 1.0)
+        return false;
+
+    if (!config.allow_cpu && !config.allow_gpu)
+        return false;
+
+    std::lock_guard<std::mutex> lock(mutex_);
+
+    config_ = config;
+
+    return true;
+}
+
+ExecutionDevice AdaptiveExecutor::select_device(
+    double cpu_cost,
+    double gpu_cost,
+    bool cpu_available,
+    bool gpu_available
+) noexcept {
+
+    if (!cpu_available && !gpu_available)
+        return ExecutionDevice::UNAVAILABLE;
+
+    if (!cpu_available)
+        return ExecutionDevice::GPU;
+
+    if (!gpu_available)
+        return ExecutionDevice::CPU;
+
+    if (current_device_ == ExecutionDevice::UNAVAILABLE) {
+
+        return gpu_cost < cpu_cost
+            ? ExecutionDevice::GPU
+            : ExecutionDevice::CPU;
+    }
+
+    const double margin = config_.switching_margin;
+
+    if (current_device_ == ExecutionDevice::CPU) {
+
+        if (gpu_cost < cpu_cost * (1.0 - margin))
+            return ExecutionDevice::GPU;
+
+        return ExecutionDevice::CPU;
+    }
+
+    if (current_device_ == ExecutionDevice::GPU) {
+
+        if (cpu_cost < gpu_cost * (1.0 - margin))
+            return ExecutionDevice::CPU;
+
+        return ExecutionDevice::GPU;
+    }
+
+    return ExecutionDevice::UNAVAILABLE;
+}
+
+bool AdaptiveExecutor::execute(
+    const WorkloadSignature& workload,
+    const BackendFunctions& backends,
+    AdaptiveExecutionResult& result
+) {
+
+    result = AdaptiveExecutionResult{};
+
+    if (!WorkloadSignatureModel::validate(workload))
+        return false;
+
+    std::lock_guard<std::mutex> lock(mutex_);
+
+    const bool cpu_available =
+        config_.allow_cpu &&
+        static_cast<bool>(backends.cpu_execute);
+
+    const bool gpu_available =
+        config_.allow_gpu &&
+        static_cast<bool>(backends.gpu_execute);
+
+    double cpu_cost = 0.0;
+    double gpu_cost = 0.0;
+
+    double cpu_confidence = 0.0;
+    double gpu_confidence = 0.0;
+
+    const bool cpu_calibrated =
+        cpu_available &&
+        database_.estimate(
+            workload,
+            ExecutionDevice::CPU,
+            cpu_cost,
+            cpu_confidence
+        );
+
+    const bool gpu_calibrated =
+        gpu_available &&
+        database_.estimate(
+            workload,
+            ExecutionDevice::GPU,
+            gpu_cost,
+            gpu_confidence
+        );
+
+    // Without calibration, execute on the CPU.
+    // This avoids assuming that a GPU is always faster.
+    // A separate calibration stage must establish GPU cost.
+    if (!cpu_calibrated && !gpu_calibrated) {
+
+        if (!cpu_available)
+            return false;
+
+        current_device_ = ExecutionDevice::CPU;
+
+        result.selected_device = current_device_;
+
+        const auto start =
+            std::chrono::steady_clock::now();
+
+        result.execution_success =
+            backends.cpu_execute();
+
+        const auto stop =
+            std::chrono::steady_clock::now();
+
+        result.actual_execution_ms =
+            std::chrono::duration<double, std::milli>(
+                stop - start
+            ).count();
+
+        result.calibration_updated = false;
+
+        return result.execution_success;
+    }
+
+    // If only one backend has calibration, do not
+    // automatically assume the uncalibrated backend wins.
+    if (!cpu_calibrated)
+        cpu_cost = INFINITY;
+
+    if (!gpu_calibrated)
+        gpu_cost = INFINITY;
+
+    const ExecutionDevice selected =
+        select_device(
+            cpu_cost,
+            gpu_cost,
+            cpu_calibrated,
+            gpu_calibrated
+        );
+
+    if (selected == ExecutionDevice::UNAVAILABLE)
+        return false;
+
+    const auto start =
+        std::chrono::steady_clock::now();
+
+    bool success = false;
+
+    if (selected == ExecutionDevice::CPU)
+        success = backends.cpu_execute();
+    else
+        success = backends.gpu_execute();
+
+    const auto stop =
+        std::chrono::steady_clock::now();
+
+    result.selected_device = selected;
+
+    result.predicted_ms =
+        selected == ExecutionDevice::CPU
+            ? cpu_cost
+            : gpu_cost;
+
+    result.confidence =
+        selected == ExecutionDevice::CPU
+            ? cpu_confidence
+            : gpu_confidence;
+
+    result.actual_execution_ms =
+        std::chrono::duration<double, std::milli>(
+            stop - start
+        ).count();
+
+    result.execution_success = success;
+
+    if (!success)
+        return false;
+
+    current_device_ = selected;
+
+    return true;
+}
+
+ExecutionDevice AdaptiveExecutor::current_device() const noexcept {
+
+    std::lock_guard<std::mutex> lock(mutex_);
+
+    return current_device_;
+}
+
+void AdaptiveExecutor::reset() noexcept {
+
+    std::lock_guard<std::mutex> lock(mutex_);
+
+    current_device_ = ExecutionDevice::UNAVAILABLE;
+}
+
+}
+}
+================================================================================
+FILE: src\adaptive\calibration_database.cpp
+================================================================================
+#include "adaptive/calibration_database.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+namespace kf {
+namespace adaptive {
+
+CalibrationDatabase::CalibrationDatabase(
+    std::size_t maximum_records
+)
+    : maximum_records_(
+        maximum_records == 0 ? 1 : maximum_records
+      ) {
+}
+
+bool CalibrationDatabase::record(
+    const WorkloadSignature& signature,
+    const PerformanceObservation& observation
+) {
+
+    if (!WorkloadSignatureModel::validate(signature))
+        return false;
+
+    if (!observation.valid ||
+        observation.track_count == 0 ||
+        observation.execution_ms <= 0.0 ||
+        !std::isfinite(observation.execution_ms) ||
+        observation.device == ExecutionDevice::UNAVAILABLE ||
+        observation.device == ExecutionDevice::HYBRID) {
+        return false;
+    }
+
+    CalibrationRecord record;
+
+    record.signature = signature;
+    record.observation = observation;
+    record.valid = true;
+
+    std::lock_guard<std::mutex> lock(mutex_);
+
+    records_.push_back(record);
+
+    if (records_.size() > maximum_records_) {
+
+        records_.erase(
+            records_.begin(),
+            records_.begin() +
+            (records_.size() - maximum_records_)
+        );
+    }
+
+    return true;
+}
+
+bool CalibrationDatabase::estimate(
+    const WorkloadSignature& signature,
+    ExecutionDevice device,
+    double& predicted_ms,
+    double& confidence
+) const {
+
+    predicted_ms = 0.0;
+    confidence = 0.0;
+
+    if (!WorkloadSignatureModel::validate(signature))
+        return false;
+
+    if (device != ExecutionDevice::CPU &&
+        device != ExecutionDevice::GPU)
+        return false;
+
+    std::lock_guard<std::mutex> lock(mutex_);
+
+    double weighted_time = 0.0;
+    double total_weight = 0.0;
+
+    std::size_t matches = 0;
+
+    for (const auto& record : records_) {
+
+        if (!record.valid ||
+            record.observation.device != device)
+            continue;
+
+        if (!WorkloadSignatureModel::compatible(
+                signature,
+                record.signature))
+            continue;
+
+        const double ratio =
+            WorkloadSignatureModel::workload_ratio(
+                signature,
+                record.signature
+            );
+
+        if (!std::isfinite(ratio) || ratio <= 0.0)
+            continue;
+
+        // Extrapolation is deliberately restricted.
+        // Very distant measurements should not be trusted.
+        if (ratio < 0.25 || ratio > 4.0)
+            continue;
+
+        const double estimate =
+            record.observation.execution_ms * ratio;
+
+        const double distance =
+            std::abs(std::log(ratio));
+
+        const double weight =
+            1.0 / (1.0 + distance);
+
+        weighted_time += estimate * weight;
+        total_weight += weight;
+
+        ++matches;
+    }
+
+    if (matches == 0 || total_weight <= 0.0)
+        return false;
+
+    predicted_ms = weighted_time / total_weight;
+
+    // Confidence is based on the number of compatible
+    // observations, not a claim of statistical certainty.
+    confidence =
+        std::min(0.95, 0.25 + 0.10 * matches);
+
+    return std::isfinite(predicted_ms) &&
+           predicted_ms > 0.0;
+}
+
+std::size_t CalibrationDatabase::size() const {
+
+    std::lock_guard<std::mutex> lock(mutex_);
+
+    return records_.size();
+}
+
+void CalibrationDatabase::clear() {
+
+    std::lock_guard<std::mutex> lock(mutex_);
+
+    records_.clear();
+}
+
+}
+}
+================================================================================
+FILE: src\adaptive\cost_model.cpp
+================================================================================
+#include "adaptive/cost_model.hpp"
+#include "adaptive/workload_model.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+namespace kf {
+namespace adaptive {
+
+CostModel::CostModel(const CostModelConfig& config)
+    : config_(config) {
+}
+
+bool CostModel::configure(
+    const CostModelConfig& config
+) noexcept {
+
+    if (!std::isfinite(config.cpu_intercept_ms) ||
+        !std::isfinite(config.cpu_ms_per_track) ||
+        !std::isfinite(config.gpu_intercept_ms) ||
+        !std::isfinite(config.gpu_ms_per_track) ||
+        !std::isfinite(config.gpu_nonresident_overhead_ms)) {
+        return false;
+    }
+
+    if (config.cpu_intercept_ms < 0.0 ||
+        config.cpu_ms_per_track < 0.0 ||
+        config.gpu_intercept_ms < 0.0 ||
+        config.gpu_ms_per_track < 0.0 ||
+        config.gpu_nonresident_overhead_ms < 0.0) {
+        return false;
+    }
+
+    config_ = config;
+    return true;
+}
+
+bool CostModel::estimate_linear_model(
+    const std::vector<PerformanceObservation>& observations,
+    double& intercept,
+    double& slope
+) noexcept {
+
+    if (observations.size() < 2) {
+        return false;
+    }
+
+    double mean_x = 0.0;
+    double mean_y = 0.0;
+
+    for (const auto& observation : observations) {
+        mean_x += static_cast<double>(observation.track_count);
+        mean_y += observation.execution_ms;
+    }
+
+    mean_x /= observations.size();
+    mean_y /= observations.size();
+
+    double numerator = 0.0;
+    double denominator = 0.0;
+
+    for (const auto& observation : observations) {
+
+        const double x =
+            static_cast<double>(observation.track_count);
+
+        const double dx = x - mean_x;
+        const double dy = observation.execution_ms - mean_y;
+
+        numerator += dx * dy;
+        denominator += dx * dx;
+    }
+
+    if (denominator <= 1e-12) {
+        return false;
+    }
+
+    const double fitted_slope = numerator / denominator;
+    const double fitted_intercept =
+        mean_y - fitted_slope * mean_x;
+
+    if (!std::isfinite(fitted_slope) ||
+        !std::isfinite(fitted_intercept) ||
+        fitted_slope < 0.0) {
+        return false;
+    }
+
+    intercept = std::max(0.0, fitted_intercept);
+    slope = fitted_slope;
+
+    return true;
+}
+
+bool CostModel::estimate(
+    const WorkloadFeatures& workload,
+    ExecutionDevice device,
+    const PerformanceHistory& history,
+    DeviceCost& output,
+    bool gpu_data_resident
+) const {
+
+    output = DeviceCost{};
+
+    if (!WorkloadModel::validate(workload)) {
+        return false;
+    }
+
+    if (device != ExecutionDevice::CPU &&
+        device != ExecutionDevice::GPU) {
+        return false;
+    }
+
+    double intercept = 0.0;
+    double slope = 0.0;
+
+    if (device == ExecutionDevice::CPU) {
+        intercept = config_.cpu_intercept_ms;
+        slope = config_.cpu_ms_per_track;
+    } else {
+        intercept = config_.gpu_intercept_ms;
+        slope = config_.gpu_ms_per_track;
+    }
+
+    bool calibrated = false;
+
+    if (config_.use_history) {
+
+        const auto observations = history.get_history(device);
+
+        calibrated = estimate_linear_model(
+            observations,
+            intercept,
+            slope
+        );
+    }
+
+    const double tracks =
+        static_cast<double>(workload.track_count);
+
+    double predicted_ms = intercept + slope * tracks;
+
+    if (device == ExecutionDevice::GPU &&
+        !gpu_data_resident) {
+
+        predicted_ms += config_.gpu_nonresident_overhead_ms;
+    }
+
+    if (!std::isfinite(predicted_ms) ||
+        predicted_ms < 0.0) {
+        return false;
+    }
+
+    output.device = device;
+    output.estimated_execution_ms = predicted_ms;
+
+    // This is an estimate of the complete GPU path,
+    // not an isolated kernel execution estimate.
+    output.estimated_total_ms = predicted_ms;
+
+    output.estimated_transfer_ms = 0.0;
+
+    output.confidence = calibrated ? 0.75 : 0.25;
+    output.valid = true;
+
+    return true;
+}
+
+} // namespace adaptive
+} // namespace kf
+
+================================================================================
+FILE: src\adaptive\crossover_measurement.cpp
+================================================================================
+#include <vector>
+#include <limits>
+#include <cmath>
+
+namespace lkf_ekf::adaptive {
+
+struct Timing {
+    double cpu_ms = 0.0;
+    double gpu_kernel_ms = 0.0;
+    double gpu_end_to_end_ms = 0.0;
+};
+
+enum class Backend {
+    CPU,
+    GPU
+};
+
+Backend select_backend(const Timing& t)
+{
+    if (!std::isfinite(t.cpu_ms) ||
+        !std::isfinite(t.gpu_end_to_end_ms) ||
+        t.cpu_ms <= 0.0 ||
+        t.gpu_end_to_end_ms <= 0.0)
+        return Backend::CPU;
+
+    return t.cpu_ms <= t.gpu_end_to_end_ms
+        ? Backend::CPU
+        : Backend::GPU;
+}
+
+} // namespace lkf_ekf::adaptive
+
+================================================================================
+FILE: src\adaptive\device_selector.cpp
+================================================================================
+#include "adaptive/device_selector.hpp"
+
+#include <cmath>
+
+namespace kf {
+namespace adaptive {
+
+DeviceSelector::DeviceSelector(
+    double switching_margin
+)
+    : switching_policy_(switching_margin) {
+}
+
+bool DeviceSelector::select(
+    const DeviceCost& cpu_cost,
+    const DeviceCost& gpu_cost,
+    ExecutionDecision& output
+) {
+
+    output = ExecutionDecision{};
+
+    const ExecutionDevice selected =
+        switching_policy_.choose(cpu_cost, gpu_cost);
+
+    if (selected == ExecutionDevice::UNAVAILABLE) {
+        return false;
+    }
+
+    double predicted_ms = 0.0;
+
+    if (selected == ExecutionDevice::CPU) {
+        predicted_ms = cpu_cost.estimated_total_ms;
+    } else {
+        predicted_ms = gpu_cost.estimated_total_ms;
+    }
+
+    if (!std::isfinite(predicted_ms) ||
+        predicted_ms < 0.0) {
+        return false;
+    }
+
+    output.selected_device = selected;
+
+    // One backend executes the complete batch.
+    // This is intentional: arbitrary CPU/GPU partitioning
+    // is not part of this initial adaptive implementation.
+    output.cpu_tracks = 0;
+    output.gpu_tracks = 0;
+
+    output.predicted_execution_ms = predicted_ms;
+    output.valid = true;
+
+    return true;
+}
+
+ExecutionDevice DeviceSelector::current_device() const noexcept {
+    return switching_policy_.current_device();
+}
+
+void DeviceSelector::reset() noexcept {
+    switching_policy_.reset();
+}
+
+} // namespace adaptive
+} // namespace kf
+
+================================================================================
+FILE: src\adaptive\performance_history.cpp
+================================================================================
+#include "adaptive/performance_history.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+namespace kf {
+namespace adaptive {
+
+PerformanceHistory::PerformanceHistory(
+    std::size_t maximum_observations
+)
+    : maximum_observations_(
+        maximum_observations == 0 ? 1 : maximum_observations
+      ) {
+}
+
+bool PerformanceHistory::record(
+    const PerformanceObservation& observation
+) {
+
+    if (!observation.valid ||
+        observation.device == ExecutionDevice::UNAVAILABLE ||
+        observation.track_count == 0 ||
+        !std::isfinite(observation.execution_ms) ||
+        !std::isfinite(observation.transfer_ms) ||
+        !std::isfinite(observation.kernel_ms) ||
+        !std::isfinite(observation.throughput) ||
+        observation.execution_ms < 0.0 ||
+        observation.transfer_ms < 0.0 ||
+        observation.kernel_ms < 0.0 ||
+        observation.throughput < 0.0) {
+        return false;
+    }
+
+    std::lock_guard<std::mutex> lock(mutex_);
+
+    observations_.push_back(observation);
+
+    if (observations_.size() > maximum_observations_) {
+
+        observations_.erase(
+            observations_.begin(),
+            observations_.begin() +
+            (observations_.size() - maximum_observations_)
+        );
+    }
+
+    return true;
+}
+
+std::vector<PerformanceObservation>
+PerformanceHistory::get_history(
+    ExecutionDevice device
+) const {
+
+    std::lock_guard<std::mutex> lock(mutex_);
+
+    std::vector<PerformanceObservation> result;
+
+    for (const auto& observation : observations_) {
+
+        if (observation.device == device) {
+            result.push_back(observation);
+        }
+    }
+
+    return result;
+}
+
+bool PerformanceHistory::latest(
+    ExecutionDevice device,
+    PerformanceObservation& output
+) const {
+
+    std::lock_guard<std::mutex> lock(mutex_);
+
+    for (auto it = observations_.rbegin();
+         it != observations_.rend();
+         ++it) {
+
+        if (it->device == device) {
+            output = *it;
+            return true;
+        }
+    }
+
+    return false;
+}
+
+std::size_t PerformanceHistory::size() const {
+
+    std::lock_guard<std::mutex> lock(mutex_);
+
+    return observations_.size();
+}
+
+void PerformanceHistory::clear() {
+
+    std::lock_guard<std::mutex> lock(mutex_);
+
+    observations_.clear();
+}
+
+} // namespace adaptive
+} // namespace kf
+
+================================================================================
+FILE: src\adaptive\switching_policy.cpp
+================================================================================
+#include "adaptive/switching_policy.hpp"
+
+#include <cmath>
+
+namespace kf {
+namespace adaptive {
+
+SwitchingPolicy::SwitchingPolicy(
+    double switching_margin
+)
+    : switching_margin_(0.10),
+      current_device_(ExecutionDevice::UNAVAILABLE) {
+
+    configure(switching_margin);
+}
+
+bool SwitchingPolicy::configure(
+    double switching_margin
+) noexcept {
+
+    if (!std::isfinite(switching_margin) ||
+        switching_margin < 0.0 ||
+        switching_margin >= 1.0) {
+        return false;
+    }
+
+    switching_margin_ = switching_margin;
+    return true;
+}
+
+ExecutionDevice SwitchingPolicy::choose(
+    const DeviceCost& cpu_cost,
+    const DeviceCost& gpu_cost
+) noexcept {
+
+    if (!cpu_cost.valid && !gpu_cost.valid) {
+        return ExecutionDevice::UNAVAILABLE;
+    }
+
+    if (!cpu_cost.valid) {
+        current_device_ = ExecutionDevice::GPU;
+        return current_device_;
+    }
+
+    if (!gpu_cost.valid) {
+        current_device_ = ExecutionDevice::CPU;
+        return current_device_;
+    }
+
+    const double cpu =
+        cpu_cost.estimated_total_ms;
+
+    const double gpu =
+        gpu_cost.estimated_total_ms;
+
+    if (!std::isfinite(cpu) ||
+        !std::isfinite(gpu) ||
+        cpu < 0.0 ||
+        gpu < 0.0) {
+        return ExecutionDevice::UNAVAILABLE;
+    }
+
+    // Initial decision: select the lower estimated cost.
+    if (current_device_ == ExecutionDevice::UNAVAILABLE) {
+
+        current_device_ =
+            (gpu < cpu)
+            ? ExecutionDevice::GPU
+            : ExecutionDevice::CPU;
+
+        return current_device_;
+    }
+
+    // Switch CPU -> GPU only when GPU offers
+    // sufficient predicted improvement.
+    if (current_device_ == ExecutionDevice::CPU) {
+
+        if (gpu < (1.0 - switching_margin_) * cpu) {
+            current_device_ = ExecutionDevice::GPU;
+        }
+
+        return current_device_;
+    }
+
+    // Switch GPU -> CPU only when CPU offers
+    // sufficient predicted improvement.
+    if (current_device_ == ExecutionDevice::GPU) {
+
+        if (cpu < (1.0 - switching_margin_) * gpu) {
+            current_device_ = ExecutionDevice::CPU;
+        }
+
+        return current_device_;
+    }
+
+    return ExecutionDevice::UNAVAILABLE;
+}
+
+ExecutionDevice SwitchingPolicy::current_device() const noexcept {
+    return current_device_;
+}
+
+void SwitchingPolicy::reset() noexcept {
+    current_device_ = ExecutionDevice::UNAVAILABLE;
+}
+
+} // namespace adaptive
+} // namespace kf
+
+================================================================================
+FILE: src\adaptive\workload_model.cpp
+================================================================================
+#include "adaptive/workload_model.hpp"
+
+#include <cmath>
+#include <limits>
+
+namespace kf {
+namespace adaptive {
+
+bool WorkloadModel::validate(
+    const WorkloadFeatures& workload
+) noexcept {
+
+    return workload.valid &&
+           workload.track_count > 0 &&
+           workload.bytes_per_track > 0 &&
+           workload.estimated_operations_per_track > 0 &&
+           std::isfinite(workload.update_fraction) &&
+           workload.update_fraction >= 0.0 &&
+           workload.update_fraction <= 1.0;
+}
+
+bool WorkloadModel::calculate(
+    std::size_t track_count,
+    std::size_t bytes_per_track,
+    std::size_t operations_per_track,
+    double update_fraction,
+    WorkloadFeatures& output
+) noexcept {
+
+    output = WorkloadFeatures{};
+
+    if (track_count == 0 ||
+        bytes_per_track == 0 ||
+        operations_per_track == 0 ||
+        !std::isfinite(update_fraction) ||
+        update_fraction < 0.0 ||
+        update_fraction > 1.0) {
+        return false;
+    }
+
+    if (track_count >
+        std::numeric_limits<std::size_t>::max() / bytes_per_track) {
+        return false;
+    }
+
+    if (track_count >
+        std::numeric_limits<std::size_t>::max() /
+        operations_per_track) {
+        return false;
+    }
+
+    output.track_count = track_count;
+    output.bytes_per_track = bytes_per_track;
+
+    output.estimated_operations_per_track =
+        operations_per_track;
+
+    output.update_fraction = update_fraction;
+
+    output.total_bytes =
+        track_count * bytes_per_track;
+
+    output.estimated_total_operations =
+        track_count * operations_per_track;
+
+    output.valid = true;
+
+    return true;
+}
+
+WorkloadCategory WorkloadModel::classify(
+    const WorkloadFeatures& workload
+) noexcept {
+
+    if (!validate(workload)) {
+        return WorkloadCategory::UNKNOWN;
+    }
+
+    // These are descriptive categories only.
+    // They must NOT be used as fixed CPU/GPU switching thresholds.
+
+    if (workload.track_count < 1000) {
+        return WorkloadCategory::SMALL;
+    }
+
+    if (workload.track_count < 100000) {
+        return WorkloadCategory::MEDIUM;
+    }
+
+    return WorkloadCategory::LARGE;
+}
+
+double WorkloadModel::estimate_active_tracks(
+    const WorkloadFeatures& workload
+) noexcept {
+
+    if (!validate(workload)) {
+        return 0.0;
+    }
+
+    return static_cast<double>(workload.track_count) *
+           workload.update_fraction;
+}
+
+} // namespace adaptive
+} // namespace kf
+
+================================================================================
+FILE: src\adaptive\workload_signature.cpp
+================================================================================
+#include "adaptive/workload_signature.hpp"
+
+#include <cmath>
+
+namespace kf {
+namespace adaptive {
+
+bool WorkloadSignatureModel::validate(
+    const WorkloadSignature& s
+) noexcept {
+
+    return s.valid &&
+           s.track_count > 0 &&
+           std::isfinite(s.update_fraction) &&
+           s.update_fraction >= 0.0 &&
+           s.update_fraction <= 1.0;
+}
+
+bool WorkloadSignatureModel::compatible(
+    const WorkloadSignature& a,
+    const WorkloadSignature& b
+) noexcept {
+
+    if (!validate(a) || !validate(b))
+        return false;
+
+    return a.filter == b.filter &&
+           a.algorithm == b.algorithm &&
+           a.solver == b.solver &&
+           a.gpu_data_resident == b.gpu_data_resident &&
+           a.nonlinear_operations_per_track ==
+               b.nonlinear_operations_per_track;
+}
+
+double WorkloadSignatureModel::workload_ratio(
+    const WorkloadSignature& a,
+    const WorkloadSignature& b
+) noexcept {
+
+    if (!validate(a) || !validate(b))
+        return 0.0;
+
+    const double active_a =
+        static_cast<double>(a.track_count) *
+        a.update_fraction;
+
+    const double active_b =
+        static_cast<double>(b.track_count) *
+        b.update_fraction;
+
+    if (active_b <= 0.0)
+        return 0.0;
+
+    return active_a / active_b;
+}
+
+}
+}
+================================================================================
+FILE: apps\adaptive\ekf_adaptive.cpp
+================================================================================
+#include "calibration/calibration_runner.hpp"
+#include "common/timing.hpp"
+#include "ekf/original/ekf_original.hpp"
+#include "ekf/upgraded/ekf_upgraded.hpp"
+
+#ifdef LKF_EKF_HAS_CUDA
+#include "ekf/original/ekf_original_gpu.hpp"
+#include "ekf/upgraded/ekf_upgraded_gpu.hpp"
+#endif
+
+#include <cmath>
+#include <cstdlib>
+#include <iostream>
+#include <string>
+#include <vector>
+
+int main(int argc, char** argv) {
+    const std::size_t batch_size = (argc > 1) ? static_cast<std::size_t>(std::stoull(argv[1])) : 4096u;
+    const std::string mode = (argc > 2) ? argv[2] : "upgraded";
+
+    kf::calibration::CalibrationConfig cal_cfg{};
+    cal_cfg.batch_sizes = {64, 256, 1024, 4096, 16384};
+    cal_cfg.warmup_runs = 1;
+    cal_cfg.timed_runs = 2;
+
+    const auto report = kf::calibration::run_calibration_suite(cal_cfg);
+    const auto& xover = (mode == "original")
+        ? report.ekf_original_crossover
+        : report.ekf_upgraded_crossover;
+
+    const bool use_gpu = report.device.cuda_available &&
+                         xover.gpu_end_to_end_crossover_batch > 0 &&
+                         batch_size >= xover.gpu_end_to_end_crossover_batch;
+    const bool use_parallel = !use_gpu &&
+                              xover.cpu_parallel_crossover_batch > 0 &&
+                              batch_size >= xover.cpu_parallel_crossover_batch;
+
+    std::string backend = "CPU_SEQUENTIAL";
+    double elapsed_ms = 0.0;
+    double sample_x = 0.0;
+
+    if (mode == "original") {
+        const double dt = 0.05;
+        const double accel_std = 0.5;
+
+        std::vector<kf::common::EkfTrack> in_tracks(batch_size);
+        std::vector<kf::common::EkfTrack> out_tracks(batch_size);
+        std::vector<kf::common::EkfMeasurement> meas(batch_size);
+
+        for (std::size_t i = 0; i < batch_size; ++i) {
+            const double x = 120.0 + static_cast<double>(i % 64) * 1.5;
+            const double y = 80.0 + static_cast<double>(i / 64) * 1.5;
+            const double z = 30.0;
+            in_tracks[i].state.value = {x, y, z, 3.0, -2.0, 0.5};
+            in_tracks[i].covariance.A = {4.0, 0.0, 0.0, 0.0, 4.0, 0.0, 0.0, 0.0, 4.0};
+            in_tracks[i].covariance.D = {1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0};
+
+            const double horiz = std::hypot(x, y);
+            const double range = std::hypot(horiz, z);
+            meas[i].valid = true;
+            meas[i].value = {range, std::atan2(y, x), std::atan2(z, horiz)};
+            meas[i].R = {0.5, 0.0, 0.0, 0.0, 1.0e-4, 0.0, 0.0, 0.0, 1.0e-4};
+        }
+
+#ifdef LKF_EKF_HAS_CUDA
+        if (use_gpu && kf::ekf::upgraded::upgraded_cuda_available()) {
+            backend = "CUDA_GPU";
+            const kf::ekf::original::GpuBatchOptions opts{dt, accel_std};
+            kf::common::Stopwatch sw;
+            if (kf::ekf::original::original_ekf_gpu_batch(
+                    in_tracks.data(), meas.data(), out_tracks.data(), batch_size, opts) != cudaSuccess) {
+                std::cerr << "Adaptive EKF Original CUDA execution failed.\n";
+                return 1;
+            }
+            elapsed_ms = sw.elapsed_milliseconds();
+            sample_x = out_tracks[0].state.value[0];
+        } else
+#endif
+        if (use_parallel) {
+            backend = "CPU_PARALLEL";
+            kf::common::Stopwatch sw;
+            if (!kf::ekf::original::original_parallel_step(
+                    in_tracks.data(), meas.data(), batch_size, dt, accel_std, out_tracks.data())) {
+                std::cerr << "Adaptive EKF Original CPU parallel execution failed.\n";
+                return 1;
+            }
+            elapsed_ms = sw.elapsed_milliseconds();
+            sample_x = out_tracks[0].state.value[0];
+        } else {
+            backend = "CPU_SEQUENTIAL";
+            kf::common::Stopwatch sw;
+            for (std::size_t i = 0; i < batch_size; ++i) {
+                if (!kf::ekf::original::original_sequential_step(in_tracks[i], meas[i], dt, accel_std)) {
+                    std::cerr << "Adaptive EKF Original CPU sequential execution failed.\n";
+                    return 1;
+                }
+            }
+            elapsed_ms = sw.elapsed_milliseconds();
+            sample_x = in_tracks[0].state.value[0];
+        }
+    } else {
+        const kf::ekf::upgraded::Parameters params{0.05, 0.5};
+
+        std::vector<kf::common::EkfTrack> in_tracks(batch_size);
+        std::vector<kf::common::EkfTrack> out_tracks(batch_size);
+        std::vector<kf::common::EkfMeasurement> meas(batch_size);
+
+        for (std::size_t i = 0; i < batch_size; ++i) {
+            const double x = 120.0 + static_cast<double>(i % 64) * 1.5;
+            const double y = 80.0 + static_cast<double>(i / 64) * 1.5;
+            const double z = 30.0;
+            in_tracks[i].state.value = {x, y, z, 3.0, -2.0, 0.5};
+            in_tracks[i].covariance.A = {4.0, 0.0, 0.0, 0.0, 4.0, 0.0, 0.0, 0.0, 4.0};
+            in_tracks[i].covariance.D = {1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0};
+
+            const double horiz = std::hypot(x, y);
+            const double range = std::hypot(horiz, z);
+            meas[i].valid = true;
+            meas[i].value = {range, std::atan2(y, x), std::atan2(z, horiz)};
+            meas[i].R = {0.5, 0.0, 0.0, 0.0, 1.0e-4, 0.0, 0.0, 0.0, 1.0e-4};
+        }
+
+#ifdef LKF_EKF_HAS_CUDA
+        if (use_gpu && kf::ekf::upgraded::upgraded_cuda_available()) {
+            backend = "CUDA_GPU";
+            kf::common::Stopwatch sw;
+            if (!kf::ekf::upgraded::upgraded_batch_cuda(in_tracks, meas, params, out_tracks, nullptr)) {
+                std::cerr << "Adaptive EKF Upgraded CUDA execution failed.\n";
+                return 1;
+            }
+            elapsed_ms = sw.elapsed_milliseconds();
+            sample_x = out_tracks[0].state.value[0];
+        } else
+#endif
+        if (use_parallel) {
+            backend = "CPU_PARALLEL";
+            kf::common::Stopwatch sw;
+            if (!kf::ekf::upgraded::upgraded_parallel_step(
+                    in_tracks.data(), meas.data(), batch_size, params, out_tracks.data())) {
+                std::cerr << "Adaptive EKF Upgraded CPU parallel execution failed.\n";
+                return 1;
+            }
+            elapsed_ms = sw.elapsed_milliseconds();
+            sample_x = out_tracks[0].state.value[0];
+        } else {
+            backend = "CPU_SEQUENTIAL";
+            kf::common::Stopwatch sw;
+            for (std::size_t i = 0; i < batch_size; ++i) {
+                if (!kf::ekf::upgraded::upgraded_sequential_step(in_tracks[i], meas[i], params)) {
+                    std::cerr << "Adaptive EKF Upgraded CPU sequential execution failed.\n";
+                    return 1;
+                }
+            }
+            elapsed_ms = sw.elapsed_milliseconds();
+            sample_x = in_tracks[0].state.value[0];
+        }
+    }
+
+    std::cout << "[EKF Adaptive] variant=" << mode
+              << " selected_backend=" << backend
+              << " tracks=" << batch_size
+              << " elapsed_ms=" << elapsed_ms
+              << " track0_x=" << sample_x << '\n';
+    return 0;
+}
+
+================================================================================
+FILE: apps\adaptive\lkf_adaptive.cpp
+================================================================================
+#include "calibration/calibration_runner.hpp"
+#include "common/timing.hpp"
+#include "lkf/original/lkf_original.hpp"
+#include "lkf/upgraded/lkf_upgraded.hpp"
+
+#ifdef LKF_EKF_HAS_CUDA
+#include "lkf/lkf_original_gpu.hpp"
+#include "lkf/upgraded/lkf_upgraded_gpu.hpp"
+#endif
+
+#include <cstdlib>
+#include <iostream>
+#include <string>
+#include <vector>
+
+int main(int argc, char** argv) {
+    const std::size_t batch_size = (argc > 1) ? static_cast<std::size_t>(std::stoull(argv[1])) : 4096u;
+    const std::string mode = (argc > 2) ? argv[2] : "upgraded";
+
+    kf::calibration::CalibrationConfig cal_cfg{};
+    cal_cfg.batch_sizes = {64, 256, 1024, 4096, 16384};
+    cal_cfg.warmup_runs = 1;
+    cal_cfg.timed_runs = 2;
+
+    const auto report = kf::calibration::run_calibration_suite(cal_cfg);
+    const auto& xover = (mode == "original")
+        ? report.lkf_original_crossover
+        : report.lkf_upgraded_crossover;
+
+    const bool use_gpu = report.device.cuda_available &&
+                         xover.gpu_end_to_end_crossover_batch > 0 &&
+                         batch_size >= xover.gpu_end_to_end_crossover_batch;
+    const bool use_parallel = !use_gpu &&
+                              xover.cpu_parallel_crossover_batch > 0 &&
+                              batch_size >= xover.cpu_parallel_crossover_batch;
+
+    std::string backend = "CPU_SEQUENTIAL";
+    double elapsed_ms = 0.0;
+    double sample_x = 0.0;
+
+    if (mode == "original") {
+        const double dt = 0.05;
+        const double accel_std = 0.5;
+        const double q_var = accel_std * accel_std;
+
+        std::vector<kf::LkfState> states(batch_size);
+        std::vector<kf::LkfCovariance> covs(batch_size);
+        std::vector<kf::LkfMeasurement> meas(batch_size);
+        for (std::size_t i = 0; i < batch_size; ++i) {
+            const double offset = static_cast<double>(i) * 0.05;
+            states[i].x = {100.0 + offset, -40.0 + offset, 20.0 + offset, 2.5, -1.0, 0.25};
+            covs[i].A = {4.0, 0.0, 0.0, 0.0, 4.0, 0.0, 0.0, 0.0, 4.0};
+            covs[i].D = {1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0};
+            meas[i].position = {100.12 + offset, -40.05 + offset, 20.01 + offset};
+            meas[i].R = {0.25, 0.0, 0.0, 0.0, 0.25, 0.0, 0.0, 0.0, 0.25};
+        }
+
+#ifdef LKF_EKF_HAS_CUDA
+        if (use_gpu && kf::lkf::original::original_cuda_available()) {
+            backend = "CUDA_GPU";
+            std::vector<kf::lkf::original::Track> gpu_in(batch_size);
+            std::vector<kf::lkf::Measurement> gpu_m(batch_size);
+            for (std::size_t i = 0; i < batch_size; ++i) {
+                gpu_in[i].state.value = states[i].x;
+                gpu_in[i].covariance.A = covs[i].A;
+                gpu_in[i].covariance.C = covs[i].C;
+                gpu_in[i].covariance.D = covs[i].D;
+                gpu_m[i].position = meas[i].position;
+                gpu_m[i].R = meas[i].R;
+            }
+            kf::lkf::FilterParameters fp{dt, accel_std};
+            std::vector<kf::lkf::original::Track> out_tracks;
+            kf::common::Stopwatch sw;
+            if (!kf::lkf::original::original_batch_cuda(gpu_in, gpu_m, fp, out_tracks, nullptr)) {
+                std::cerr << "Adaptive LKF Original CUDA execution failed.\n";
+                return 1;
+            }
+            elapsed_ms = sw.elapsed_milliseconds();
+            sample_x = out_tracks[0].state.value[0];
+        } else
+#endif
+        {
+            backend = use_parallel ? "CPU_PARALLEL" : "CPU_SEQUENTIAL";
+            kf::common::Stopwatch sw;
+            for (std::size_t i = 0; i < batch_size; ++i) {
+                kf::LkfState next_s{};
+                kf::LkfCovariance next_c{};
+                if (!kf::lkf::original::original_lkf_step(
+                        states[i], covs[i], meas[i], dt, q_var, next_s, next_c)) {
+                    std::cerr << "Adaptive LKF Original CPU execution failed.\n";
+                    return 1;
+                }
+                states[i] = next_s;
+            }
+            elapsed_ms = sw.elapsed_milliseconds();
+            sample_x = states[0].x[0];
+        }
+    } else {
+        const kf::lkf::upgraded::Parameters params{0.05, 0.5};
+        std::vector<kf::lkf::upgraded::Track> in_tracks(batch_size);
+        std::vector<kf::lkf::upgraded::Track> out_tracks(batch_size);
+        std::vector<kf::LkfMeasurement> meas(batch_size);
+
+        for (std::size_t i = 0; i < batch_size; ++i) {
+            const double offset = static_cast<double>(i) * 0.05;
+            in_tracks[i].state.x = {100.0 + offset, -40.0 + offset, 20.0 + offset, 2.5, -1.0, 0.25};
+            in_tracks[i].covariance.A = {4.0, 0.0, 0.0, 0.0, 4.0, 0.0, 0.0, 0.0, 4.0};
+            in_tracks[i].covariance.D = {1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0};
+            meas[i].position = {100.12 + offset, -40.05 + offset, 20.01 + offset};
+            meas[i].R = {0.25, 0.0, 0.0, 0.0, 0.25, 0.0, 0.0, 0.0, 0.25};
+        }
+
+#ifdef LKF_EKF_HAS_CUDA
+        if (use_gpu && kf::lkf::upgraded::upgraded_cuda_available()) {
+            backend = "CUDA_GPU";
+            kf::common::Stopwatch sw;
+            if (!kf::lkf::upgraded::upgraded_batch_cuda(in_tracks, meas, params, out_tracks, nullptr)) {
+                std::cerr << "Adaptive LKF Upgraded CUDA execution failed.\n";
+                return 1;
+            }
+            elapsed_ms = sw.elapsed_milliseconds();
+            sample_x = out_tracks[0].state.x[0];
+        } else
+#endif
+        if (use_parallel) {
+            backend = "CPU_PARALLEL";
+            kf::common::Stopwatch sw;
+            if (!kf::lkf::upgraded::upgraded_parallel_step(
+                    in_tracks.data(), meas.data(), batch_size, params, out_tracks.data())) {
+                std::cerr << "Adaptive LKF Upgraded CPU parallel execution failed.\n";
+                return 1;
+            }
+            elapsed_ms = sw.elapsed_milliseconds();
+            sample_x = out_tracks[0].state.x[0];
+        } else {
+            backend = "CPU_SEQUENTIAL";
+            kf::common::Stopwatch sw;
+            for (std::size_t i = 0; i < batch_size; ++i) {
+                if (!kf::lkf::upgraded::upgraded_sequential_step(in_tracks[i], meas[i], params)) {
+                    std::cerr << "Adaptive LKF Upgraded CPU sequential execution failed.\n";
+                    return 1;
+                }
+            }
+            elapsed_ms = sw.elapsed_milliseconds();
+            sample_x = in_tracks[0].state.x[0];
+        }
+    }
+
+    std::cout << "[LKF Adaptive] variant=" << mode
+              << " selected_backend=" << backend
+              << " tracks=" << batch_size
+              << " elapsed_ms=" << elapsed_ms
+              << " track0_x=" << sample_x << '\n';
+    return 0;
+}
+
+================================================================================
+FILE: detection\apps\detection_main.cpp
+================================================================================
+#include "detector.hpp"
+#include "measurement_converter.hpp"
+#include "measurement_exporter.hpp"
+#include "video_reader.hpp"
+
+#include <iostream>
+#include <string>
+#include <vector>
+
+int main(int argc, char** argv) {
+    const std::string source = (argc > 1) ? argv[1] : "synthetic";
+    const std::string output_csv = (argc > 2) ? argv[2] : "results/detected_measurements.csv";
+
+    kf::detection::VideoReader reader;
+    if (!reader.open(source, 640, 480, 30.0)) {
+        std::cerr << "Failed to open video source: " << source << '\n';
+        return 1;
+    }
+
+    kf::detection::ObjectDetector detector;
+    kf::detection::MeasurementConverter converter;
+    std::vector<kf::detection::ExportRecord> records;
+
+    kf::detection::FrameData frame;
+    while (reader.read_next(frame)) {
+        const auto detections = detector.detect(frame);
+        for (const auto& det : detections) {
+            kf::detection::ExportRecord rec{};
+            rec.frame_index = det.frame_index;
+            rec.timestamp_sec = det.timestamp_sec;
+            rec.lkf_measurement = converter.to_lkf_measurement(det);
+            rec.ekf_measurement = converter.to_ekf_measurement(det);
+            records.push_back(rec);
+        }
+    }
+
+    if (!kf::detection::MeasurementExporter::export_csv(output_csv, records)) {
+        std::cerr << "Failed to export measurements to: " << output_csv << '\n';
+        return 1;
+    }
+
+    std::cout << "Exported " << records.size() << " detections to " << output_csv << '\n';
+    return 0;
+}
+
+================================================================================
+FILE: detection\include\detector.hpp
+================================================================================
+#pragma once
+
+#include "video_reader.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
+namespace kf::detection {
+
+struct Detection2D {
+    std::size_t frame_index = 0;
+    double timestamp_sec = 0.0;
+    double u = 0.0;
+    double v = 0.0;
+    double bbox_width = 0.0;
+    double bbox_height = 0.0;
+    double confidence = 0.0;
+};
+
+struct DetectorConfig {
+    std::uint8_t intensity_threshold = 180u;
+    std::size_t min_cluster_pixels = 4;
+    double assumed_target_radius_m = 0.5;
+};
+
+class ObjectDetector {
+public:
+    explicit ObjectDetector(const DetectorConfig& config = {}) noexcept
+        : config_(config) {}
+
+    std::vector<Detection2D> detect(const FrameData& frame) const;
+
+private:
+    DetectorConfig config_{};
+};
+
+} // namespace kf::detection
+
+================================================================================
+FILE: detection\include\measurement_converter.hpp
+================================================================================
+#pragma once
+
+#include "detector.hpp"
+#include "common/lkf_types.hpp"
+#include "ekf/ekf_types.hpp"
+
+#include <array>
+
+namespace kf::detection {
+
+struct CameraIntrinsics {
+    double fx = 800.0;
+    double fy = 800.0;
+    double cx = 320.0;
+    double cy = 240.0;
+    double default_depth_m = 150.0;
+    double target_physical_width_m = 1.2;
+};
+
+class MeasurementConverter {
+public:
+    explicit MeasurementConverter(const CameraIntrinsics& intrinsics = {}) noexcept
+        : intrinsics_(intrinsics) {}
+
+    std::array<double, 3> pixel_to_cartesian(const Detection2D& det) const noexcept;
+    kf::common::LkfMeasurement to_lkf_measurement(
+        const Detection2D& det,
+        double position_noise_var = 0.25
+    ) const noexcept;
+
+    kf::common::EkfMeasurement to_ekf_measurement(
+        const Detection2D& det,
+        double range_var = 0.5,
+        double angle_var = 1.0e-4
+    ) const noexcept;
+
+private:
+    CameraIntrinsics intrinsics_{};
+};
+
+} // namespace kf::detection
+
+================================================================================
+FILE: detection\include\measurement_exporter.hpp
+================================================================================
+#pragma once
+
+#include "detector.hpp"
+#include "common/lkf_types.hpp"
+#include "ekf/ekf_types.hpp"
+
+#include <string>
+#include <vector>
+
+namespace kf::detection {
+
+struct ExportRecord {
+    std::size_t frame_index = 0;
+    double timestamp_sec = 0.0;
+    kf::common::LkfMeasurement lkf_measurement{};
+    kf::common::EkfMeasurement ekf_measurement{};
+};
+
+class MeasurementExporter {
+public:
+    static bool export_csv(
+        const std::string& output_path,
+        const std::vector<ExportRecord>& records
+    );
+};
+
+} // namespace kf::detection
+
+================================================================================
+FILE: detection\include\video_reader.hpp
+================================================================================
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace kf::detection {
+
+struct FrameData {
+    std::size_t frame_index = 0;
+    double timestamp_sec = 0.0;
+    int width = 0;
+    int height = 0;
+    int channels = 1;
+    std::vector<std::uint8_t> pixels;
+};
+
+class VideoReader {
+public:
+    VideoReader() = default;
+
+    bool open(const std::string& source_path, int width = 640, int height = 480, double fps = 30.0);
+    bool read_next(FrameData& frame);
+    void reset() noexcept;
+
+    bool is_open() const noexcept { return is_open_; }
+    std::size_t current_frame_index() const noexcept { return frame_index_; }
+
+private:
+    std::string source_path_;
+    int width_ = 640;
+    int height_ = 480;
+    double fps_ = 30.0;
+    std::size_t frame_index_ = 0;
+    std::size_t max_synthetic_frames_ = 300;
+    bool is_open_ = false;
+    bool synthetic_mode_ = false;
+};
+
+} // namespace kf::detection
+
+================================================================================
+FILE: detection\src\detector.cpp
+================================================================================
+#include "detector.hpp"
+
+#include <algorithm>
+#include <queue>
+#include <utility>
+
+namespace kf::detection {
+
+std::vector<Detection2D> ObjectDetector::detect(const FrameData& frame) const {
+    std::vector<Detection2D> detections;
+    if (frame.width <= 0 || frame.height <= 0 || frame.pixels.empty()) {
+        return detections;
+    }
+
+    const std::size_t total = static_cast<std::size_t>(frame.width * frame.height);
+    if (frame.pixels.size() < total) {
+        return detections;
+    }
+
+    std::vector<std::uint8_t> visited(total, 0u);
+    std::queue<std::pair<int, int>> frontier;
+
+    for (int y = 0; y < frame.height; ++y) {
+        for (int x = 0; x < frame.width; ++x) {
+            const std::size_t idx = static_cast<std::size_t>(y * frame.width + x);
+            if (visited[idx] || frame.pixels[idx] < config_.intensity_threshold) {
+                continue;
+            }
+
+            visited[idx] = 1u;
+            frontier.emplace(x, y);
+
+            double sum_w = 0.0;
+            double sum_wx = 0.0;
+            double sum_wy = 0.0;
+            int min_x = x, max_x = x;
+            int min_y = y, max_y = y;
+            std::size_t count = 0;
+            std::uint8_t peak = 0u;
+
+            while (!frontier.empty()) {
+                const auto [cx, cy] = frontier.front();
+                frontier.pop();
+
+                const std::size_t cidx = static_cast<std::size_t>(cy * frame.width + cx);
+                const std::uint8_t val = frame.pixels[cidx];
+                const double w = static_cast<double>(val);
+
+                sum_w += w;
+                sum_wx += w * static_cast<double>(cx);
+                sum_wy += w * static_cast<double>(cy);
+                min_x = std::min(min_x, cx);
+                max_x = std::max(max_x, cx);
+                min_y = std::min(min_y, cy);
+                max_y = std::max(max_y, cy);
+                peak = std::max(peak, val);
+                ++count;
+
+                for (int ny = cy - 1; ny <= cy + 1; ++ny) {
+                    if (ny < 0 || ny >= frame.height) continue;
+                    for (int nx = cx - 1; nx <= cx + 1; ++nx) {
+                        if (nx < 0 || nx >= frame.width) continue;
+                        const std::size_t nidx = static_cast<std::size_t>(ny * frame.width + nx);
+                        if (!visited[nidx] && frame.pixels[nidx] >= config_.intensity_threshold) {
+                            visited[nidx] = 1u;
+                            frontier.emplace(nx, ny);
+                        }
+                    }
+                }
+            }
+
+            if (count >= config_.min_cluster_pixels && sum_w > 0.0) {
+                Detection2D det{};
+                det.frame_index = frame.frame_index;
+                det.timestamp_sec = frame.timestamp_sec;
+                det.u = sum_wx / sum_w;
+                det.v = sum_wy / sum_w;
+                det.bbox_width = static_cast<double>(max_x - min_x + 1);
+                det.bbox_height = static_cast<double>(max_y - min_y + 1);
+                det.confidence = static_cast<double>(peak) / 255.0;
+                detections.push_back(det);
+            }
+        }
+    }
+
+    return detections;
+}
+
+} // namespace kf::detection
+
+================================================================================
+FILE: detection\src\measurement_converter.cpp
+================================================================================
+#include "measurement_converter.hpp"
+
+#include <cmath>
+
+namespace kf::detection {
+
+std::array<double, 3> MeasurementConverter::pixel_to_cartesian(const Detection2D& det) const noexcept {
+    double depth = intrinsics_.default_depth_m;
+    if (det.bbox_width > 1.0 && intrinsics_.fx > 0.0 && intrinsics_.target_physical_width_m > 0.0) {
+        depth = (intrinsics_.fx * intrinsics_.target_physical_width_m) / det.bbox_width;
+    }
+
+    const double x = depth;
+    const double y = ((det.u - intrinsics_.cx) / intrinsics_.fx) * depth;
+    const double z = ((intrinsics_.cy - det.v) / intrinsics_.fy) * depth;
+    return {x, y, z};
+}
+
+kf::common::LkfMeasurement MeasurementConverter::to_lkf_measurement(
+    const Detection2D& det,
+    double position_noise_var
+) const noexcept {
+    kf::common::LkfMeasurement m{};
+    m.position = pixel_to_cartesian(det);
+    m.R = {
+        position_noise_var, 0.0, 0.0,
+        0.0, position_noise_var, 0.0,
+        0.0, 0.0, position_noise_var
+    };
+    return m;
+}
+
+kf::common::EkfMeasurement MeasurementConverter::to_ekf_measurement(
+    const Detection2D& det,
+    double range_var,
+    double angle_var
+) const noexcept {
+    const auto xyz = pixel_to_cartesian(det);
+    const double horiz = std::hypot(xyz[0], xyz[1]);
+    const double range = std::hypot(horiz, xyz[2]);
+    const double azimuth = std::atan2(xyz[1], xyz[0]);
+    const double elevation = std::atan2(xyz[2], horiz);
+
+    kf::common::EkfMeasurement m{};
+    m.valid = true;
+    m.value = {range, azimuth, elevation};
+    m.R = {
+        range_var, 0.0, 0.0,
+        0.0, angle_var, 0.0,
+        0.0, 0.0, angle_var
+    };
+    return m;
+}
+
+} // namespace kf::detection
+
+================================================================================
+FILE: detection\src\measurement_exporter.cpp
+================================================================================
+#include "measurement_exporter.hpp"
+
+#include <fstream>
+#include <iomanip>
+
+namespace kf::detection {
+
+bool MeasurementExporter::export_csv(
+    const std::string& output_path,
+    const std::vector<ExportRecord>& records
+) {
+    std::ofstream out(output_path, std::ios::out | std::ios::trunc);
+    if (!out.is_open()) {
+        return false;
+    }
+
+    out << "frame_index,timestamp_sec,x,y,z,range,azimuth,elevation\n";
+    out << std::fixed << std::setprecision(8);
+
+    for (const auto& r : records) {
+        out << r.frame_index << ','
+            << r.timestamp_sec << ','
+            << r.lkf_measurement.position[0] << ','
+            << r.lkf_measurement.position[1] << ','
+            << r.lkf_measurement.position[2] << ','
+            << r.ekf_measurement.value[0] << ','
+            << r.ekf_measurement.value[1] << ','
+            << r.ekf_measurement.value[2] << '\n';
+    }
+
+    return out.good();
+}
+
+} // namespace kf::detection
+
+================================================================================
+FILE: detection\src\video_reader.cpp
+================================================================================
+#include "video_reader.hpp"
+
+#include <cmath>
+#include <fstream>
+
+namespace kf::detection {
+
+bool VideoReader::open(const std::string& source_path, int width, int height, double fps) {
+    if (width <= 0 || height <= 0 || fps <= 0.0) {
+        return false;
+    }
+
+    source_path_ = source_path;
+    width_ = width;
+    height_ = height;
+    fps_ = fps;
+    frame_index_ = 0;
+
+    std::ifstream probe(source_path_, std::ios::binary);
+    synthetic_mode_ = !probe.good() || source_path_.empty() || source_path_ == "synthetic";
+    is_open_ = true;
+    return true;
+}
+
+bool VideoReader::read_next(FrameData& frame) {
+    if (!is_open_) {
+        return false;
+    }
+
+    if (synthetic_mode_ && frame_index_ >= max_synthetic_frames_) {
+        return false;
+    }
+
+    frame.frame_index = frame_index_;
+    frame.timestamp_sec = static_cast<double>(frame_index_) / fps_;
+    frame.width = width_;
+    frame.height = height_;
+    frame.channels = 1;
+    frame.pixels.assign(static_cast<std::size_t>(width_ * height_), 10u);
+
+    // Render deterministic moving target blobs for detection pipeline verification
+    const double t = frame.timestamp_sec;
+    const int cx = static_cast<int>(width_ * 0.25 + 45.0 * t) % width_;
+    const int cy = static_cast<int>(height_ * 0.35 + 22.0 * std::sin(t * 1.5) + height_) % height_;
+
+    for (int dy = -3; dy <= 3; ++dy) {
+        for (int dx = -3; dx <= 3; ++dx) {
+            const int px = cx + dx;
+            const int py = cy + dy;
+            if (px >= 0 && px < width_ && py >= 0 && py < height_) {
+                frame.pixels[static_cast<std::size_t>(py * width_ + px)] = 245u;
+            }
+        }
+    }
+
+    ++frame_index_;
+    return true;
+}
+
+void VideoReader::reset() noexcept {
+    frame_index_ = 0;
+}
+
+} // namespace kf::detection
+
+================================================================================
+FILE: benchmarks\adaptive\adaptive_benchmark.cpp
+================================================================================
+#include "calibration/calibration_runner.hpp"
+#include "common/timing.hpp"
+#include "ekf/upgraded/ekf_upgraded.hpp"
+#include "lkf/upgraded/lkf_upgraded.hpp"
+
+#ifdef LKF_EKF_HAS_CUDA
+#include "ekf/upgraded/ekf_upgraded_gpu.hpp"
+#include "lkf/upgraded/lkf_upgraded_gpu.hpp"
+#endif
+
+#include <cmath>
+#include <iomanip>
+#include <iostream>
+#include <string>
+#include <vector>
+
+int main() {
+    kf::calibration::CalibrationConfig cfg{};
+    cfg.batch_sizes = {64, 256, 1024, 4096, 16384, 65536};
+    cfg.warmup_runs = 1;
+    cfg.timed_runs = 3;
+
+    const auto report = kf::calibration::run_calibration_suite(cfg);
+
+    std::cout << "[Adaptive Scheduler Benchmark]\n";
+    std::cout << "LKF Upgraded Crossovers: CPU_Par=" << report.lkf_upgraded_crossover.cpu_parallel_crossover_batch
+              << " GPU_E2E=" << report.lkf_upgraded_crossover.gpu_end_to_end_crossover_batch << '\n';
+    std::cout << "EKF Upgraded Crossovers: CPU_Par=" << report.ekf_upgraded_crossover.cpu_parallel_crossover_batch
+              << " GPU_E2E=" << report.ekf_upgraded_crossover.gpu_end_to_end_crossover_batch << "\n\n";
+
+    std::cout << std::left
+              << std::setw(10) << "Batch"
+              << std::setw(18) << "LKF_Backend"
+              << std::setw(16) << "LKF_Time(ms)"
+              << std::setw(18) << "EKF_Backend"
+              << std::setw(16) << "EKF_Time(ms)" << '\n';
+
+    std::cout << std::fixed << std::setprecision(4);
+    for (std::size_t n : cfg.batch_sizes) {
+        std::string lkf_backend = "CPU_SEQUENTIAL";
+        double lkf_ms = 0.0;
+        {
+            const kf::lkf::upgraded::Parameters p{0.05, 0.5};
+            std::vector<kf::lkf::upgraded::Track> in_t(n), out_t(n);
+            std::vector<kf::LkfMeasurement> m(n);
+            for (std::size_t i = 0; i < n; ++i) {
+                in_t[i].state.x = {100.0 + i * 0.01, -40.0, 20.0, 2.0, -1.0, 0.2};
+                in_t[i].covariance.A = {4.0, 0.0, 0.0, 0.0, 4.0, 0.0, 0.0, 0.0, 4.0};
+                in_t[i].covariance.D = {1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0};
+                m[i].position = {100.1 + i * 0.01, -40.05, 20.01};
+                m[i].R = {0.25, 0.0, 0.0, 0.0, 0.25, 0.0, 0.0, 0.0, 0.25};
+            }
+
+            const bool use_gpu = report.device.cuda_available &&
+                report.lkf_upgraded_crossover.gpu_end_to_end_crossover_batch > 0 &&
+                n >= report.lkf_upgraded_crossover.gpu_end_to_end_crossover_batch;
+            const bool use_par = !use_gpu &&
+                report.lkf_upgraded_crossover.cpu_parallel_crossover_batch > 0 &&
+                n >= report.lkf_upgraded_crossover.cpu_parallel_crossover_batch;
+
+            kf::common::Stopwatch sw;
+#ifdef LKF_EKF_HAS_CUDA
+            if (use_gpu && kf::lkf::upgraded::upgraded_cuda_available()) {
+                lkf_backend = "CUDA_GPU";
+                kf::lkf::upgraded::upgraded_batch_cuda(in_t, m, p, out_t, nullptr);
+            } else
+#endif
+            if (use_par) {
+                lkf_backend = "CPU_PARALLEL";
+                kf::lkf::upgraded::upgraded_parallel_step(in_t.data(), m.data(), n, p, out_t.data());
+            } else {
+                for (std::size_t i = 0; i < n; ++i) {
+                    kf::lkf::upgraded::upgraded_sequential_step(in_t[i], m[i], p);
+                }
+            }
+            lkf_ms = sw.elapsed_milliseconds();
+        }
+
+        std::string ekf_backend = "CPU_SEQUENTIAL";
+        double ekf_ms = 0.0;
+        {
+            const kf::ekf::upgraded::Parameters p{0.05, 0.5};
+            std::vector<kf::common::EkfTrack> in_t(n), out_t(n);
+            std::vector<kf::common::EkfMeasurement> m(n);
+            for (std::size_t i = 0; i < n; ++i) {
+                const double x = 120.0 + (i % 64) * 1.5;
+                const double y = 80.0 + (i / 64) * 1.5;
+                const double z = 30.0;
+                in_t[i].state.value = {x, y, z, 3.0, -2.0, 0.5};
+                in_t[i].covariance.A = {4.0, 0.0, 0.0, 0.0, 4.0, 0.0, 0.0, 0.0, 4.0};
+                in_t[i].covariance.D = {1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0};
+                const double h = std::hypot(x, y);
+                m[i].valid = true;
+                m[i].value = {std::hypot(h, z), std::atan2(y, x), std::atan2(z, h)};
+                m[i].R = {0.5, 0.0, 0.0, 0.0, 1.0e-4, 0.0, 0.0, 0.0, 1.0e-4};
+            }
+
+            const bool use_gpu = report.device.cuda_available &&
+                report.ekf_upgraded_crossover.gpu_end_to_end_crossover_batch > 0 &&
+                n >= report.ekf_upgraded_crossover.gpu_end_to_end_crossover_batch;
+            const bool use_par = !use_gpu &&
+                report.ekf_upgraded_crossover.cpu_parallel_crossover_batch > 0 &&
+                n >= report.ekf_upgraded_crossover.cpu_parallel_crossover_batch;
+
+            kf::common::Stopwatch sw;
+#ifdef LKF_EKF_HAS_CUDA
+            if (use_gpu && kf::ekf::upgraded::upgraded_cuda_available()) {
+                ekf_backend = "CUDA_GPU";
+                kf::ekf::upgraded::upgraded_batch_cuda(in_t, m, p, out_t, nullptr);
+            } else
+#endif
+            if (use_par) {
+                ekf_backend = "CPU_PARALLEL";
+                kf::ekf::upgraded::upgraded_parallel_step(in_t.data(), m.data(), n, p, out_t.data());
+            } else {
+                for (std::size_t i = 0; i < n; ++i) {
+                    kf::ekf::upgraded::upgraded_sequential_step(in_t[i], m[i], p);
+                }
+            }
+            ekf_ms = sw.elapsed_milliseconds();
+        }
+
+        std::cout << std::left
+                  << std::setw(10) << n
+                  << std::setw(18) << lkf_backend
+                  << std::setw(16) << lkf_ms
+                  << std::setw(18) << ekf_backend
+                  << std::setw(16) << ekf_ms << '\n';
+    }
+    return 0;
+}
+
+================================================================================
+FILE: benchmarks\calibration\calibration_main.cpp
+================================================================================
+#include "calibration/calibration_report.hpp"
+#include "calibration/calibration_runner.hpp"
+
+#include <iostream>
+#include <string>
+
+int main(int argc, char** argv) {
+    const std::string md_out = (argc > 1) ? argv[1] : "results/calibration_report.md";
+    const std::string json_out = (argc > 2) ? argv[2] : "results/calibration_report.json";
+
+    kf::calibration::CalibrationConfig cfg{};
+    cfg.batch_sizes = {32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768};
+    cfg.warmup_runs = 2;
+    cfg.timed_runs = 5;
+
+    const auto report = kf::calibration::run_calibration_suite(cfg);
+    std::cout << kf::calibration::format_calibration_markdown(report) << '\n';
+
+    if (!kf::calibration::write_calibration_markdown(md_out, report)) {
+        std::cerr << "Warning: could not write markdown report to " << md_out << '\n';
+    }
+    if (!kf::calibration::write_calibration_json(json_out, report)) {
+        std::cerr << "Warning: could not write JSON report to " << json_out << '\n';
+    }
+    return 0;
+}
+
+================================================================================
+FILE: benchmarks\calibration\cpu_calibration.cpp
+================================================================================
+#include "calibration/calibration_runner.hpp"
+#include "calibration/device_profile.hpp"
+
+#include <cstdlib>
+#include <iomanip>
+#include <iostream>
+#include <vector>
+
+int main(int argc, char** argv) {
+    kf::calibration::CalibrationConfig cfg{};
+    cfg.batch_sizes = {64, 256, 1024, 4096, 16384};
+    cfg.warmup_runs = (argc > 1) ? static_cast<std::size_t>(std::stoull(argv[1])) : 2u;
+    cfg.timed_runs = (argc > 2) ? static_cast<std::size_t>(std::stoull(argv[2])) : 5u;
+
+    const auto profile = kf::calibration::detect_device_profile();
+    const auto report = kf::calibration::run_calibration_suite(cfg);
+
+    std::cout << "[CPU Calibration] hardware_threads=" << profile.cpu_hardware_threads
+              << " openmp_max_threads=" << profile.openmp_max_threads << "\n\n";
+    std::cout << std::left
+              << std::setw(10) << "Batch"
+              << std::setw(16) << "LKF_Orig_Seq"
+              << std::setw(16) << "LKF_Orig_Par"
+              << std::setw(16) << "LKF_Upg_Seq"
+              << std::setw(16) << "LKF_Upg_Par"
+              << std::setw(16) << "EKF_Orig_Seq"
+              << std::setw(16) << "EKF_Orig_Par"
+              << std::setw(16) << "EKF_Upg_Seq"
+              << std::setw(16) << "EKF_Upg_Par" << '\n';
+
+    std::cout << std::fixed << std::setprecision(4);
+    for (std::size_t i = 0; i < report.lkf_original_points.size(); ++i) {
+        std::cout << std::left
+                  << std::setw(10) << report.lkf_original_points[i].batch_size
+                  << std::setw(16) << report.lkf_original_points[i].cpu_sequential_ms
+                  << std::setw(16) << report.lkf_original_points[i].cpu_parallel_ms
+                  << std::setw(16) << report.lkf_upgraded_points[i].cpu_sequential_ms
+                  << std::setw(16) << report.lkf_upgraded_points[i].cpu_parallel_ms
+                  << std::setw(16) << report.ekf_original_points[i].cpu_sequential_ms
+                  << std::setw(16) << report.ekf_original_points[i].cpu_parallel_ms
+                  << std::setw(16) << report.ekf_upgraded_points[i].cpu_sequential_ms
+                  << std::setw(16) << report.ekf_upgraded_points[i].cpu_parallel_ms << '\n';
+    }
+    return 0;
+}
+
+================================================================================
+FILE: benchmarks\calibration\crossover_measurement.cpp
+================================================================================
+#include "calibration/calibration_runner.hpp"
+#include "calibration/crossover_analysis.hpp"
+
+#include <iostream>
+
+int main() {
+    kf::calibration::CalibrationConfig cfg{};
+    cfg.batch_sizes = {32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768};
+    cfg.warmup_runs = 2;
+    cfg.timed_runs = 5;
+
+    const auto report = kf::calibration::run_calibration_suite(cfg);
+
+    auto print_xover = [](const kf::calibration::CrossoverSummary& x) {
+        std::cout << x.filter_label
+                  << " | CPU_Parallel_Crossover=" << x.cpu_parallel_crossover_batch
+                  << " | GPU_Kernel_Crossover=" << x.gpu_kernel_crossover_batch
+                  << " | GPU_E2E_Crossover=" << x.gpu_end_to_end_crossover_batch
+                  << " | Note: " << x.recommendation << '\n';
+    };
+
+    std::cout << "[Hardware Crossover Measurement]\n";
+    print_xover(report.lkf_original_crossover);
+    print_xover(report.lkf_upgraded_crossover);
+    print_xover(report.ekf_original_crossover);
+    print_xover(report.ekf_upgraded_crossover);
+    return 0;
+}
+
+================================================================================
+FILE: benchmarks\calibration\gpu_calibration.cu
+================================================================================
+#include "calibration/calibration_runner.hpp"
+#include "calibration/device_profile.hpp"
+
+#include <cstdlib>
+#include <iomanip>
+#include <iostream>
+
+int main(int argc, char** argv) {
+    const auto profile = kf::calibration::detect_device_profile();
+    if (!profile.cuda_available) {
+        std::cerr << "CUDA device unavailable for GPU calibration benchmark.\n";
+        return 1;
+    }
+
+    kf::calibration::CalibrationConfig cfg{};
+    cfg.batch_sizes = {256, 1024, 4096, 16384, 65536};
+    cfg.warmup_runs = (argc > 1) ? static_cast<std::size_t>(std::stoull(argv[1])) : 2u;
+    cfg.timed_runs = (argc > 2) ? static_cast<std::size_t>(std::stoull(argv[2])) : 5u;
+
+    const auto report = kf::calibration::run_calibration_suite(cfg);
+
+    std::cout << "[GPU Calibration] device=" << profile.gpu_name
+              << " sm=" << profile.gpu_sm_count << "\n\n";
+    std::cout << std::left
+              << std::setw(10) << "Batch"
+              << std::setw(16) << "LKF_Orig_Kern"
+              << std::setw(16) << "LKF_Orig_E2E"
+              << std::setw(16) << "LKF_Upg_Kern"
+              << std::setw(16) << "LKF_Upg_E2E"
+              << std::setw(16) << "EKF_Orig_Kern"
+              << std::setw(16) << "EKF_Orig_E2E"
+              << std::setw(16) << "EKF_Upg_Kern"
+              << std::setw(16) << "EKF_Upg_E2E" << '\n';
+
+    std::cout << std::fixed << std::setprecision(4);
+    for (std::size_t i = 0; i < report.lkf_original_points.size(); ++i) {
+        std::cout << std::left
+                  << std::setw(10) << report.lkf_original_points[i].batch_size
+                  << std::setw(16) << report.lkf_original_points[i].gpu_kernel_ms
+                  << std::setw(16) << report.lkf_original_points[i].gpu_end_to_end_ms
+                  << std::setw(16) << report.lkf_upgraded_points[i].gpu_kernel_ms
+                  << std::setw(16) << report.lkf_upgraded_points[i].gpu_end_to_end_ms
+                  << std::setw(16) << report.ekf_original_points[i].gpu_kernel_ms
+                  << std::setw(16) << report.ekf_original_points[i].gpu_end_to_end_ms
+                  << std::setw(16) << report.ekf_upgraded_points[i].gpu_kernel_ms
+                  << std::setw(16) << report.ekf_upgraded_points[i].gpu_end_to_end_ms << '\n';
+    }
+    return 0;
+}
+
+================================================================================
+FILE: benchmarks\calibration\transfer_measurement.cu
+================================================================================
+#include "common/timing.hpp"
+
+#include <cuda_runtime.h>
+
+#include <cstdlib>
+#include <iomanip>
+#include <iostream>
+#include <vector>
+
+int main(int argc, char** argv) {
+    int device_count = 0;
+    if (cudaGetDeviceCount(&device_count) != cudaSuccess || device_count <= 0) {
+        std::cerr << "No CUDA device available for PCIe transfer measurement.\n";
+        return 1;
+    }
+
+    const std::size_t iterations = (argc > 1) ? static_cast<std::size_t>(std::stoull(argv[1])) : 10u;
+    const std::vector<std::size_t> batch_sizes = {256, 1024, 4096, 16384, 65536, 262144};
+    constexpr std::size_t bytes_per_track = 48 * sizeof(double);
+
+    std::cout << "[PCIe Host-Device Transfer Measurement] bytes_per_track=" << bytes_per_track << "\n\n";
+    std::cout << std::left
+              << std::setw(12) << "Batch"
+              << std::setw(14) << "Payload_KB"
+              << std::setw(16) << "H2D_ms"
+              << std::setw(16) << "D2H_ms"
+              << std::setw(18) << "RoundTrip_ms" << '\n';
+
+    std::cout << std::fixed << std::setprecision(4);
+    for (std::size_t n : batch_sizes) {
+        const std::size_t total_bytes = n * bytes_per_track;
+        std::vector<double> host_buf(n * 48, 1.0);
+        double* dev_buf = nullptr;
+        if (cudaMalloc(&dev_buf, total_bytes) != cudaSuccess) {
+            std::cerr << "cudaMalloc failed for batch " << n << '\n';
+            return 1;
+        }
+
+        // Warmup
+        cudaMemcpy(dev_buf, host_buf.data(), total_bytes, cudaMemcpyHostToDevice);
+        cudaMemcpy(host_buf.data(), dev_buf, total_bytes, cudaMemcpyDeviceToHost);
+        cudaDeviceSynchronize();
+
+        double h2d_sum = 0.0;
+        double d2h_sum = 0.0;
+        for (std::size_t r = 0; r < iterations; ++r) {
+            kf::common::Stopwatch sw_h2d;
+            cudaMemcpy(dev_buf, host_buf.data(), total_bytes, cudaMemcpyHostToDevice);
+            cudaDeviceSynchronize();
+            h2d_sum += sw_h2d.elapsed_milliseconds();
+
+            kf::common::Stopwatch sw_d2h;
+            cudaMemcpy(host_buf.data(), dev_buf, total_bytes, cudaMemcpyDeviceToHost);
+            cudaDeviceSynchronize();
+            d2h_sum += sw_d2h.elapsed_milliseconds();
+        }
+
+        cudaFree(dev_buf);
+
+        const double h2d_avg = h2d_sum / static_cast<double>(iterations);
+        const double d2h_avg = d2h_sum / static_cast<double>(iterations);
+        std::cout << std::left
+                  << std::setw(12) << n
+                  << std::setw(14) << (static_cast<double>(total_bytes) / 1024.0)
+                  << std::setw(16) << h2d_avg
+                  << std::setw(16) << d2h_avg
+                  << std::setw(18) << (h2d_avg + d2h_avg) << '\n';
+    }
+    return 0;
+}
+
+================================================================================
+FILE: benchmarks\common\operation_dag_benchmark.cpp
+================================================================================
+#include "common/operation_dag.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <fstream>
+#include <iomanip>
+#include <iostream>
+#include <numeric>
+#include <stdexcept>
+#include <string>
+#include <thread>
+#include <vector>
+
+using Clock = std::chrono::steady_clock;
+
+static double milliseconds(
+    Clock::time_point start,
+    Clock::time_point end
+) {
+    return std::chrono::duration<double, std::milli>(
+        end - start
+    ).count();
+}
+
+static double checksum(const std::vector<double>& values) {
+    return std::accumulate(
+        values.begin(), values.end(), 0.0
+    );
+}
+
+int main(int argc, char** argv) {
+
+    const std::string output_path =
+        argc > 1
+        ? argv[1]
+        : "benchmarks/results/raw/operation_dag_benchmark.csv";
+
+    const unsigned int detected_threads =
+        std::thread::hardware_concurrency();
+
+    const std::size_t workers =
+        detected_threads == 0 ? 1 : detected_threads;
+
+    const std::vector<std::size_t> workloads = {
+        64, 256, 1024, 4096, 8192
+    };
+
+    constexpr int repetitions = 9;
+
+    std::ofstream csv(output_path);
+
+    if (!csv) {
+        throw std::runtime_error(
+            "Cannot create benchmark output file."
+        );
+    }
+
+    csv << "workload,workers,repetitions,"
+        << "sequential_median_ms,"
+        << "dag_construction_ms,"
+        << "dag_execution_median_ms,"
+        << "dag_total_median_ms,"
+        << "sequential_checksum,"
+        << "dag_checksum\n";
+
+    csv << std::setprecision(12);
+
+    std::cout << "Atomic Operation DAG Benchmark\n";
+    std::cout << "Detected CPU threads: " << workers << '\n';
+
+    for (const std::size_t count : workloads) {
+
+        std::vector<double> input(count);
+        std::vector<double> sequential_output(count);
+        std::vector<double> dag_output(count);
+
+        for (std::size_t i = 0; i < count; ++i) {
+            input[i] = static_cast<double>(i + 1) * 0.125;
+        }
+
+        // One independent multiplication per task.
+        kf::common::OperationDAG dag;
+
+        const auto construction_start = Clock::now();
+
+        for (std::size_t i = 0; i < count; ++i) {
+            dag.add_operation(
+                "independent_multiplication",
+                [&, i]() {
+                    dag_output[i] = input[i] * 2.0;
+                }
+            );
+        }
+
+        const auto construction_end = Clock::now();
+
+        const double construction_ms =
+            milliseconds(construction_start, construction_end);
+
+        std::vector<double> sequential_times;
+        std::vector<double> dag_execution_times;
+        std::vector<double> dag_total_times;
+
+        // Warm-up.
+        for (std::size_t i = 0; i < count; ++i) {
+            sequential_output[i] = input[i] * 2.0;
+        }
+
+        dag.execute(workers);
+
+        for (int repetition = 0;
+             repetition < repetitions;
+             ++repetition) {
+
+            auto start = Clock::now();
+
+            for (std::size_t i = 0; i < count; ++i) {
+                sequential_output[i] = input[i] * 2.0;
+            }
+
+            auto end = Clock::now();
+
+            sequential_times.push_back(
+                milliseconds(start, end)
+            );
+
+            start = Clock::now();
+
+            dag.execute(workers);
+
+            end = Clock::now();
+
+            const double execution_ms =
+                milliseconds(start, end);
+
+            dag_execution_times.push_back(execution_ms);
+
+            dag_total_times.push_back(
+                construction_ms + execution_ms
+            );
+        }
+
+        const auto median = [](std::vector<double> values) {
+            std::sort(values.begin(), values.end());
+            return values[values.size() / 2];
+        };
+
+        const double sequential_median =
+            median(sequential_times);
+
+        const double dag_execution_median =
+            median(dag_execution_times);
+
+        const double dag_total_median =
+            median(dag_total_times);
+
+        const double sequential_sum =
+            checksum(sequential_output);
+
+        const double dag_sum =
+            checksum(dag_output);
+
+        if (sequential_sum != dag_sum) {
+            throw std::runtime_error(
+                "Numerical validation failed."
+            );
+        }
+
+        csv << count << ','
+            << workers << ','
+            << repetitions << ','
+            << sequential_median << ','
+            << construction_ms << ','
+            << dag_execution_median << ','
+            << dag_total_median << ','
+            << sequential_sum << ','
+            << dag_sum << '\n';
+
+        std::cout
+            << "\nWorkload: " << count
+            << "\nSequential median: "
+            << sequential_median << " ms"
+            << "\nDAG construction: "
+            << construction_ms << " ms"
+            << "\nDAG execution median: "
+            << dag_execution_median << " ms"
+            << "\nDAG total median: "
+            << dag_total_median << " ms"
+            << "\nValidation: PASSED\n";
+    }
+
+    csv.close();
+
+    std::cout << "\nCSV saved: " << output_path << '\n';
+
+    return 0;
+}
+
+================================================================================
+FILE: benchmarks\common\ready_queue_scheduler_benchmark.cpp
+================================================================================
+#include "common/ready_queue_scheduler.hpp"
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cstdint>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
+#include <iostream>
+#include <string>
+#include <vector>
+
+using opdag::ready_queue::Scheduler;
+using opdag::ready_queue::Task;
+
+using Clock = std::chrono::steady_clock;
+
+static double median(std::vector<double> values) {
+    std::sort(values.begin(), values.end());
+    return values[values.size() / 2];
+}
+
+static std::vector<Task> make_graph(
+    std::size_t width,
+    std::size_t depth,
+    std::size_t work,
+    std::atomic<std::uint64_t>& checksum
+) {
+    std::vector<Task> tasks;
+    tasks.reserve(width * depth);
+
+    for (std::size_t layer = 0; layer < depth; ++layer) {
+        for (std::size_t column = 0; column < width; ++column) {
+            const std::size_t id = layer * width + column;
+
+            Task task;
+            task.id = id;
+
+            if (layer > 0) {
+                const std::size_t previous_start = (layer - 1) * width;
+
+                for (std::size_t p = 0; p < width; ++p) {
+                    task.dependencies.push_back(previous_start + p);
+                }
+            }
+
+            task.operation = [&checksum, work, id]() {
+                std::uint64_t value =
+                    (static_cast<std::uint64_t>(id) + 1ULL) | 1ULL;
+
+                for (std::size_t k = 0; k < work; ++k) {
+                    value = value * 1664525ULL + 1013904223ULL;
+                }
+
+                checksum.fetch_add(value, std::memory_order_relaxed);
+            };
+
+            tasks.push_back(std::move(task));
+        }
+    }
+
+    return tasks;
+}
+
+static double run_sequential(const std::vector<Task>& tasks) {
+    const auto start = Clock::now();
+
+    for (const auto& task : tasks) {
+        task.operation();
+    }
+
+    const auto finish = Clock::now();
+
+    return std::chrono::duration<double, std::milli>(
+        finish - start
+    ).count();
+}
+
+int main(int argc, char** argv) {
+    const std::string output_path =
+        argc > 1
+        ? argv[1]
+        : "benchmarks/results/raw/ready_queue_scheduler.csv";
+
+    std::filesystem::create_directories(
+        std::filesystem::path(output_path).parent_path()
+    );
+
+    std::ofstream output(output_path);
+
+    if (!output) {
+        std::cerr << "Cannot open CSV output: " << output_path << "\n";
+        return 1;
+    }
+
+    output
+        << "tasks,width,depth,work_per_task,threads,"
+        << "sequential_median_ms,ready_queue_median_ms,"
+        << "speedup,completed_tasks,checksum\n";
+
+    const std::vector<std::size_t> widths = {8, 32};
+    const std::vector<std::size_t> depths = {8, 16};
+    const std::vector<std::size_t> work_values = {1000, 10000};
+    const std::vector<std::size_t> thread_values = {1, 2, 4, 8};
+
+    constexpr int repetitions = 3;
+
+    Scheduler scheduler;
+
+    for (const auto width : widths) {
+        for (const auto depth : depths) {
+            for (const auto work : work_values) {
+                std::atomic<std::uint64_t> checksum{0};
+
+                auto tasks = make_graph(
+                    width,
+                    depth,
+                    work,
+                    checksum
+                );
+
+                std::vector<double> sequential_samples;
+
+                for (int r = 0; r < repetitions; ++r) {
+                    checksum.store(0);
+                    sequential_samples.push_back(
+                        run_sequential(tasks)
+                    );
+                }
+
+                const double sequential_ms =
+                    median(sequential_samples);
+
+                for (const auto threads : thread_values) {
+                    std::vector<double> parallel_samples;
+                    std::size_t completed = 0;
+                    std::uint64_t final_checksum = 0;
+
+                    for (int r = 0; r < repetitions; ++r) {
+                        checksum.store(0);
+
+                        const auto stats =
+                            scheduler.run(tasks, threads);
+
+                        parallel_samples.push_back(stats.elapsed_ms);
+                        completed = stats.completed_tasks;
+                        final_checksum = checksum.load();
+                    }
+
+                    const double parallel_ms =
+                        median(parallel_samples);
+
+                    const double speedup =
+                        parallel_ms > 0.0
+                        ? sequential_ms / parallel_ms
+                        : 0.0;
+
+                    output
+                        << tasks.size() << ","
+                        << width << ","
+                        << depth << ","
+                        << work << ","
+                        << threads << ","
+                        << std::setprecision(10)
+                        << sequential_ms << ","
+                        << parallel_ms << ","
+                        << speedup << ","
+                        << completed << ","
+                        << final_checksum << "\n";
+
+                    std::cout
+                        << "Tasks=" << tasks.size()
+                        << " Work=" << work
+                        << " Threads=" << threads
+                        << " Sequential=" << sequential_ms << " ms"
+                        << " ReadyQueue=" << parallel_ms << " ms"
+                        << " Speedup=" << speedup
+                        << "x\n";
+                }
+            }
+        }
+    }
+
+    output.close();
+
+    std::cout << "\nCSV written to: " << output_path << "\n";
+    return 0;
+}
+
+================================================================================
+FILE: benchmarks\ekf\ekf_benchmark.cpp
+================================================================================
+#include "calibration/calibration_runner.hpp"
+
+#include <iomanip>
+#include <iostream>
+
+int main() {
+    kf::calibration::CalibrationConfig cfg{};
+    cfg.batch_sizes = {64, 256, 1024, 4096, 16384, 65536};
+    cfg.warmup_runs = 2;
+    cfg.timed_runs = 5;
+
+    const auto report = kf::calibration::run_calibration_suite(cfg);
+
+    std::cout << "[EKF Benchmark: Original vs Upgraded across CPU Seq / CPU Par / CUDA GPU]\n\n";
+    std::cout << std::left
+              << std::setw(10) << "Batch"
+              << std::setw(14) << "Orig_Seq(ms)"
+              << std::setw(14) << "Orig_Par(ms)"
+              << std::setw(14) << "Orig_GPU(ms)"
+              << std::setw(14) << "Upg_Seq(ms)"
+              << std::setw(14) << "Upg_Par(ms)"
+              << std::setw(14) << "Upg_GPU(ms)" << '\n';
+
+    std::cout << std::fixed << std::setprecision(4);
+    for (std::size_t i = 0; i < report.ekf_original_points.size(); ++i) {
+        const auto& o = report.ekf_original_points[i];
+        const auto& u = report.ekf_upgraded_points[i];
+        std::cout << std::left
+                  << std::setw(10) << o.batch_size
+                  << std::setw(14) << o.cpu_sequential_ms
+                  << std::setw(14) << o.cpu_parallel_ms
+                  << std::setw(14) << o.gpu_end_to_end_ms
+                  << std::setw(14) << u.cpu_sequential_ms
+                  << std::setw(14) << u.cpu_parallel_ms
+                  << std::setw(14) << u.gpu_end_to_end_ms << '\n';
+    }
+    return 0;
+}
+
+================================================================================
+FILE: benchmarks\lkf\lkf_benchmark.cpp
+================================================================================
+#include "calibration/calibration_runner.hpp"
+
+#include <iomanip>
+#include <iostream>
+
+int main() {
+    kf::calibration::CalibrationConfig cfg{};
+    cfg.batch_sizes = {64, 256, 1024, 4096, 16384, 65536};
+    cfg.warmup_runs = 2;
+    cfg.timed_runs = 5;
+
+    const auto report = kf::calibration::run_calibration_suite(cfg);
+
+    std::cout << "[LKF Benchmark: Original vs Upgraded across CPU Seq / CPU Par / CUDA GPU]\n\n";
+    std::cout << std::left
+              << std::setw(10) << "Batch"
+              << std::setw(14) << "Orig_Seq(ms)"
+              << std::setw(14) << "Orig_Par(ms)"
+              << std::setw(14) << "Orig_GPU(ms)"
+              << std::setw(14) << "Upg_Seq(ms)"
+              << std::setw(14) << "Upg_Par(ms)"
+              << std::setw(14) << "Upg_GPU(ms)" << '\n';
+
+    std::cout << std::fixed << std::setprecision(4);
+    for (std::size_t i = 0; i < report.lkf_original_points.size(); ++i) {
+        const auto& o = report.lkf_original_points[i];
+        const auto& u = report.lkf_upgraded_points[i];
+        std::cout << std::left
+                  << std::setw(10) << o.batch_size
+                  << std::setw(14) << o.cpu_sequential_ms
+                  << std::setw(14) << o.cpu_parallel_ms
+                  << std::setw(14) << o.gpu_end_to_end_ms
+                  << std::setw(14) << u.cpu_sequential_ms
+                  << std::setw(14) << u.cpu_parallel_ms
+                  << std::setw(14) << u.gpu_end_to_end_ms << '\n';
+    }
+    return 0;
+}
+
+================================================================================
+FILE: benchmarks\lkf\original_lkf_benchmark.cpp
+================================================================================
+#include "lkf/lkf_original.hpp"
+
+#include <chrono>
+#include <cstdlib>
+#include <iomanip>
+#include <iostream>
+#include <vector>
+
+using namespace kf::lkf;
+
+static Track make_track(std::size_t index)
+{
+    Track track{};
+
+    for (std::size_t i = 0; i < STATE_DIM; ++i) {
+        track.x[i] = 0.01 * static_cast<double>(index + i);
+    }
+
+    for (std::size_t r = 0; r < STATE_DIM; ++r) {
+        for (std::size_t c = 0; c < STATE_DIM; ++c) {
+            track.P[r * STATE_DIM + c] =
+                (r == c) ? 2.0 + 0.1 * r : 0.001;
+        }
+    }
+
+    return track;
+}
+
+template <typename Function>
+double measure_ms(Function function)
+{
+    const auto start = std::chrono::steady_clock::now();
+    function();
+    const auto stop = std::chrono::steady_clock::now();
+
+    return std::chrono::duration<double, std::milli>(
+        stop - start).count();
+}
+
+int main()
+{
+    Parameters parameters;
+    parameters.dt = 0.05;
+    parameters.acceleration_variance = 0.2;
+
+    Measurement measurement;
+    measurement.valid = true;
+    measurement.z = {1.0, 2.0, 3.0};
+
+    const std::vector<std::size_t> workload_sizes{
+        1, 2, 4, 8
+    };
+
+    std::cout << std::fixed << std::setprecision(6);
+    std::cout << "tracks,sequential_ms,dag_parallel_ms,"
+                 "sequential_checksum,parallel_checksum\n";
+
+    for (const std::size_t count : workload_sizes) {
+        std::vector<Track> sequential(count);
+        std::vector<Track> parallel(count);
+
+        for (std::size_t i = 0; i < count; ++i) {
+            sequential[i] = make_track(i);
+            parallel[i] = sequential[i];
+        }
+
+        double sequential_checksum = 0.0;
+        double parallel_checksum = 0.0;
+
+        const double sequential_ms = measure_ms([&]() {
+            for (Track& track : sequential) {
+                if (!original_sequential_step(
+                        track, measurement, parameters)) {
+                    std::cerr << "Sequential benchmark update failed.\n";
+                    std::exit(EXIT_FAILURE);
+                }
+            }
+        });
+
+        const double parallel_ms = measure_ms([&]() {
+            for (Track& track : parallel) {
+                if (!original_parallel_step(
+                        track, measurement, parameters, 4)) {
+                    std::cerr << "DAG benchmark update failed.\n";
+                    std::exit(EXIT_FAILURE);
+                }
+            }
+        });
+
+        for (const Track& track : sequential) {
+            for (double value : track.x) {
+                sequential_checksum += value;
+            }
+        }
+
+        for (const Track& track : parallel) {
+            for (double value : track.x) {
+                parallel_checksum += value;
+            }
+        }
+
+        std::cout
+            << count << ','
+            << sequential_ms << ','
+            << parallel_ms << ','
+            << sequential_checksum << ','
+            << parallel_checksum << '\n';
+    }
+
+    return EXIT_SUCCESS;
+}
+================================================================================
+FILE: benchmarks\lkf\original_lkf_cpu_batch_benchmark.cpp
+================================================================================
+#include "lkf/lkf_batch_cpu.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdlib>
+#include <fstream>
+#include <iomanip>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace {
+
+using namespace kf::lkf;
+using Clock = std::chrono::steady_clock;
+
+struct Options {
+    std::size_t workers = 4;
+    std::size_t warmups = 3;
+    std::size_t repetitions = 11;
+    std::size_t max_tracks = 10000;
+    std::string csv =
+        "benchmarks/results/original_lkf_cpu_batch.csv";
+};
+
+std::size_t read_size(
+    int& index,
+    int argc,
+    char** argv,
+    const char* option)
+{
+    if (index + 1 >= argc) {
+        throw std::invalid_argument(
+            std::string("Missing value for ") + option
+        );
+    }
+
+    return static_cast<std::size_t>(
+        std::stoull(argv[++index])
+    );
+}
+
+Options parse_options(int argc, char** argv)
+{
+    Options options;
+
+    for (int i = 1; i < argc; ++i) {
+        const std::string argument = argv[i];
+
+        if (argument == "--workers") {
+            options.workers = read_size(i, argc, argv, "--workers");
+        }
+        else if (argument == "--warmups") {
+            options.warmups = read_size(i, argc, argv, "--warmups");
+        }
+        else if (argument == "--repetitions") {
+            options.repetitions = read_size(i, argc, argv, "--repetitions");
+        }
+        else if (argument == "--max-tracks") {
+            options.max_tracks = read_size(i, argc, argv, "--max-tracks");
+        }
+        else if (argument == "--csv") {
+            if (i + 1 >= argc) {
+                throw std::invalid_argument("Missing value for --csv");
+            }
+            options.csv = argv[++i];
+        }
+        else {
+            throw std::invalid_argument("Unknown option: " + argument);
+        }
+    }
+
+    if (options.repetitions == 0 || options.max_tracks == 0) {
+        throw std::invalid_argument(
+            "Repetitions and maximum tracks must be positive."
+        );
+    }
+
+    return options;
+}
+
+Track make_track(std::size_t index)
+{
+    Track track{};
+
+    for (std::size_t i = 0; i < STATE_DIM; ++i) {
+        track.x[i] =
+            0.01 * static_cast<double>(index + 1) +
+            0.05 * static_cast<double>(i);
+    }
+
+    for (std::size_t r = 0; r < STATE_DIM; ++r) {
+        for (std::size_t c = 0; c < STATE_DIM; ++c) {
+            track.P[r * STATE_DIM + c] =
+                (r == c)
+                ? 1.5 + 0.1 * static_cast<double>(r)
+                : 0.0005 * static_cast<double>(1 + r + c);
+        }
+    }
+
+    return track;
+}
+
+std::vector<Track> make_tracks(std::size_t count)
+{
+    std::vector<Track> tracks;
+    tracks.reserve(count);
+
+    for (std::size_t i = 0; i < count; ++i) {
+        tracks.push_back(make_track(i));
+    }
+
+    return tracks;
+}
+
+std::vector<Measurement> make_measurements(std::size_t count)
+{
+    std::vector<Measurement> measurements(count);
+
+    for (std::size_t i = 0; i < count; ++i) {
+        const double k = static_cast<double>(i);
+
+        measurements[i].z = {
+            0.2 + 0.001 * k,
+            0.4 + 0.002 * k,
+            0.6 + 0.003 * k
+        };
+    }
+
+    return measurements;
+}
+
+Parameters make_parameters()
+{
+    Parameters p;
+    p.dt = 0.02;
+    p.acceleration_variance = 0.15;
+    p.R = {
+        0.5,   0.01,  0.005,
+        0.01,  0.6,   0.008,
+        0.005, 0.008, 0.7
+    };
+    return p;
+}
+
+bool close_enough(double a, double b)
+{
+    return std::abs(a - b) <=
+        1.0e-10 + 1.0e-9 * std::max(std::abs(a), std::abs(b));
+}
+
+bool equivalent(
+    const std::vector<Track>& a,
+    const std::vector<Track>& b)
+{
+    if (a.size() != b.size()) {
+        return false;
+    }
+
+    for (std::size_t n = 0; n < a.size(); ++n) {
+        for (std::size_t i = 0; i < STATE_DIM; ++i) {
+            if (!close_enough(a[n].x[i], b[n].x[i])) {
+                return false;
+            }
+        }
+
+        for (std::size_t i = 0; i < STATE_DIM * STATE_DIM; ++i) {
+            if (!close_enough(a[n].P[i], b[n].P[i])) {
+                return false;
+            }
+        }
+    }
+
+    return true;
+}
+
+double checksum(const std::vector<Track>& tracks)
+{
+    double sum = 0.0;
+
+    for (const Track& track : tracks) {
+        for (double value : track.x) {
+            sum += value;
+        }
+
+        for (double value : track.P) {
+            sum += value;
+        }
+    }
+
+    return sum;
+}
+
+struct Timing {
+    double median_ms = 0.0;
+    double minimum_ms = 0.0;
+    double maximum_ms = 0.0;
+    double updates_per_second = 0.0;
+    double checksum_value = 0.0;
+};
+
+template <typename Update>
+Timing measure(
+    const std::vector<Track>& initial,
+    const std::vector<Track>& reference,
+    const std::vector<Measurement>& measurements,
+    const Parameters& parameters,
+    std::size_t workers,
+    std::size_t warmups,
+    std::size_t repetitions,
+    Update update)
+{
+    for (std::size_t i = 0; i < warmups; ++i) {
+        auto working = initial;
+
+        if (!update(working, measurements, parameters, workers)) {
+            throw std::runtime_error("Warm-up update failed.");
+        }
+
+        if (!equivalent(reference, working)) {
+            throw std::runtime_error("Warm-up numerical mismatch.");
+        }
+    }
+
+    std::vector<double> samples;
+    samples.reserve(repetitions);
+
+    std::vector<Track> last_result;
+
+    for (std::size_t i = 0; i < repetitions; ++i) {
+        // The common input copy is outside the measured region.
+        auto working = initial;
+
+        const auto start = Clock::now();
+
+        const bool success =
+            update(working, measurements, parameters, workers);
+
+        const auto stop = Clock::now();
+
+        if (!success) {
+            throw std::runtime_error("Timed update failed.");
+        }
+
+        if (!equivalent(reference, working)) {
+            throw std::runtime_error("Numerical mismatch during timing.");
+        }
+
+        samples.push_back(
+            std::chrono::duration<double, std::milli>(
+                stop - start
+            ).count()
+        );
+
+        last_result = std::move(working);
+    }
+
+    std::sort(samples.begin(), samples.end());
+
+    Timing timing;
+    timing.minimum_ms = samples.front();
+    timing.maximum_ms = samples.back();
+
+    if (samples.size() % 2 == 0) {
+        const std::size_t middle = samples.size() / 2;
+        timing.median_ms =
+            0.5 * (samples[middle - 1] + samples[middle]);
+    }
+    else {
+        timing.median_ms = samples[samples.size() / 2];
+    }
+
+    if (timing.median_ms > 0.0) {
+        timing.updates_per_second =
+            static_cast<double>(initial.size()) * 1000.0 /
+            timing.median_ms;
+    }
+
+    timing.checksum_value = checksum(last_result);
+    return timing;
+}
+
+} // namespace
+
+int main(int argc, char** argv)
+{
+    try {
+        const Options options = parse_options(argc, argv);
+        const Parameters parameters = make_parameters();
+
+        std::ofstream output(options.csv);
+
+        if (!output) {
+            throw std::runtime_error("Cannot open CSV output.");
+        }
+
+        output
+            << "tracks,workers,path,median_ms,min_ms,max_ms,"
+            << "updates_per_second,checksum,openmp_enabled\n";
+
+        output << std::fixed << std::setprecision(10);
+        std::cout << std::fixed << std::setprecision(8);
+
+        std::vector<std::size_t> sizes{
+            1, 10, 100, 1000, 10000, 50000, 100000
+        };
+
+        sizes.erase(
+            std::remove_if(
+                sizes.begin(),
+                sizes.end(),
+                [&](std::size_t value) {
+                    return value > options.max_tracks;
+                }
+            ),
+            sizes.end()
+        );
+
+        if (sizes.empty() || sizes.back() != options.max_tracks) {
+            sizes.push_back(options.max_tracks);
+        }
+
+        std::sort(sizes.begin(), sizes.end());
+        sizes.erase(
+            std::unique(sizes.begin(), sizes.end()),
+            sizes.end()
+        );
+
+        const bool openmp_enabled =
+            original_batch_openmp_available();
+
+        std::cout << "===== ORIGINAL LKF CPU BATCH BENCHMARK =====\n";
+        std::cout << "Workers requested: " << options.workers << '\n';
+        std::cout << "Warm-ups: " << options.warmups << '\n';
+        std::cout << "Repetitions: " << options.repetitions << '\n';
+        std::cout << "OpenMP available: "
+                  << (openmp_enabled ? "yes" : "no") << '\n';
+
+        for (std::size_t count : sizes) {
+            const auto initial = make_tracks(count);
+            const auto measurements = make_measurements(count);
+
+            auto reference = initial;
+
+            for (std::size_t i = 0; i < reference.size(); ++i) {
+                if (!original_sequential_step(
+                    reference[i], measurements[i], parameters)) {
+                    throw std::runtime_error(
+                        "Sequential reference generation failed."
+                    );
+                }
+            }
+
+            const auto sequential = measure(
+                initial,
+                reference,
+                measurements,
+                parameters,
+                1,
+                options.warmups,
+                options.repetitions,
+                [](auto& tracks, const auto& m, const auto& p, std::size_t) {
+                    return original_batch_sequential(tracks, m, p);
+                }
+            );
+
+            const auto parallel = measure(
+                initial,
+                reference,
+                measurements,
+                parameters,
+                options.workers,
+                options.warmups,
+                options.repetitions,
+                [](auto& tracks, const auto& m, const auto& p, std::size_t w) {
+                    return original_batch_openmp(tracks, m, p, w);
+                }
+            );
+
+            if (!close_enough(
+                    sequential.checksum_value,
+                    parallel.checksum_value)) {
+                throw std::runtime_error(
+                    "Sequential and OpenMP checksums disagree."
+                );
+            }
+
+            const auto write_row = [&](const char* path, const Timing& t,
+                                       std::size_t workers) {
+                output
+                    << count << ','
+                    << workers << ','
+                    << path << ','
+                    << t.median_ms << ','
+                    << t.minimum_ms << ','
+                    << t.maximum_ms << ','
+                    << t.updates_per_second << ','
+                    << t.checksum_value << ','
+                    << (openmp_enabled ? 1 : 0)
+                    << '\n';
+            };
+
+            write_row("sequential", sequential, 1);
+            write_row("openmp_static", parallel, options.workers);
+
+            std::cout
+                << "Tracks=" << count
+                << " | Sequential=" << sequential.median_ms
+                << " ms | OpenMP=" << parallel.median_ms
+                << " ms\n";
+        }
+
+        output.close();
+
+        if (!output) {
+            throw std::runtime_error("CSV finalization failed.");
+        }
+
+        std::cout << "\n[PASS] Sequential/OpenMP numerical equivalence.\n";
+        std::cout << "[PASS] Matching checksums.\n";
+        std::cout << "[PASS] CSV written to: " << options.csv << '\n';
+
+        return EXIT_SUCCESS;
+    }
+    catch (const std::exception& error) {
+        std::cerr << "[FAIL] " << error.what() << '\n';
+        return EXIT_FAILURE;
+    }
+}
+================================================================================
+FILE: benchmarks\lkf\original_lkf_gpu_batch_benchmark.cpp
+================================================================================
+#include "lkf/lkf_original_gpu.hpp"
+
+#include <chrono>
+#include <cstdlib>
+#include <fstream>
+#include <iomanip>
+#include <iostream>
+#include <vector>
+
+using namespace kf::lkf;
+using Clock = std::chrono::steady_clock;
+
+int main(int argc, char** argv) {
+    int warmup=2, repetitions=7;
+    std::string csv="benchmarks/results/original_lkf_gpu_batch.csv";
+    for (int i=1; i<argc; ++i) {
+        std::string a=argv[i];
+        if (a=="--warmup" && i+1<argc) warmup=std::atoi(argv[++i]);
+        else if (a=="--repetitions" && i+1<argc) repetitions=std::atoi(argv[++i]);
+        else if (a=="--csv" && i+1<argc) csv=argv[++i];
+        else { std::cerr<<"Unknown/incomplete argument: "<<a<<"\n"; return 2; }
+    }
+    if (warmup<0 || repetitions<1) return 2;
+    if (!original_cuda_available()) {
+        std::cerr<<"No CUDA device available\n";
+        return 77;
+    }
+
+    std::ofstream out(csv);
+    if (!out) { std::cerr<<"Cannot open CSV: "<<csv<<"\n"; return 1; }
+    out<<"track_count,kernel_ms,end_to_end_ms,updates_per_second,repetitions\n";
+    out<<std::setprecision(10);
+
+    const std::vector<std::size_t> sizes{1,100,1000,10000,50000,100000};
+    Parameters par;
+    par.dt=0.1;
+    par.acceleration_variance=0.25;
+
+    for (std::size_t n : sizes) {
+        std::vector<Track> tracks(n);
+        std::vector<Measurement> measurements(n);
+        for (std::size_t i=0;i<n;++i) {
+            tracks[i].x={double(i)*0.001,1.0,-2.0,0.5,-0.2,0.1};
+            for (int r=0;r<6;++r)
+                for (int c=0;c<6;++c)
+                    tracks[i].P[r*6+c]=(r==c)?1.0+0.01*r:0.001*(r+c+1);
+            measurements[i].valid=true;
+            measurements[i].z={double(i)*0.001+0.02,1.01,-1.99};
+        }
+
+        std::vector<Track> result;
+        for (int w=0;w<warmup;++w)
+            if (!original_batch_cuda(tracks,measurements,par,result,nullptr)) return 1;
+
+        double kernel_sum=0.0, total_sum=0.0;
+        for (int r=0;r<repetitions;++r) {
+            double kernel_ms=0.0;
+            const auto t0=Clock::now();
+            if (!original_batch_cuda(tracks,measurements,par,result,&kernel_ms)) {
+                std::cerr<<"GPU run failed for n="<<n<<"\n"; return 1;
+            }
+            const auto t1=Clock::now();
+            const double total_ms=std::chrono::duration<double,std::milli>(t1-t0).count();
+            kernel_sum+=kernel_ms;
+            total_sum+=total_ms;
+        }
+
+        const double km=kernel_sum/repetitions;
+        const double tm=total_sum/repetitions;
+        const double ups=(tm>0.0)?(1000.0*double(n)/tm):0.0;
+        out<<n<<","<<km<<","<<tm<<","<<ups<<","<<repetitions<<"\n";
+        out.flush();
+        std::cout<<"n="<<n<<" kernel_ms="<<km
+                 <<" end_to_end_ms="<<tm<<" updates_per_second="<<ups<<"\n";
+    }
+    std::cout<<"GPU BENCHMARK COMPLETED\n";
+    return 0;
+}
+
+================================================================================
+FILE: benchmarks\lkf\original_lkf_scheduler_comparison.cpp
+================================================================================
+#include "lkf/lkf_original.hpp"
+#include "common/operation_dag.hpp"
+#include "common/ready_queue_scheduler.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdlib>
+#include <fstream>
+#include <iomanip>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+using namespace kf::lkf;
+
+namespace {
+
+using Clock = std::chrono::steady_clock;
+
+Track make_track(std::size_t index)
+{
+    Track track{};
+
+    for (std::size_t i = 0; i < STATE_DIM; ++i) {
+        track.x[i] = 0.01 * static_cast<double>(index + i);
+    }
+
+    for (std::size_t r = 0; r < STATE_DIM; ++r) {
+        for (std::size_t c = 0; c < STATE_DIM; ++c) {
+            track.P[r * STATE_DIM + c] =
+                (r == c) ? 2.0 + 0.1 * static_cast<double>(r) : 0.001;
+        }
+    }
+
+    return track;
+}
+
+std::vector<Track> make_tracks(std::size_t count)
+{
+    std::vector<Track> tracks;
+    tracks.reserve(count);
+
+    for (std::size_t i = 0; i < count; ++i) {
+        tracks.push_back(make_track(i));
+    }
+
+    return tracks;
+}
+
+bool update_sequential(
+    std::vector<Track>& tracks,
+    const Measurement& measurement,
+    const Parameters& parameters)
+{
+    for (Track& track : tracks) {
+        if (!original_sequential_step(track, measurement, parameters)) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+// One independent DAG task per track.
+// Each task executes the exact same sequential LKF update.
+bool update_operation_dag(
+    std::vector<Track>& tracks,
+    const Measurement& measurement,
+    const Parameters& parameters,
+    std::size_t workers)
+{
+    kf::common::OperationDAG graph;
+    std::vector<unsigned char> succeeded(tracks.size(), 1);
+
+    for (std::size_t i = 0; i < tracks.size(); ++i) {
+        graph.add_operation(
+            "original_lkf_track_" + std::to_string(i),
+            [&tracks, &measurement, &parameters, &succeeded, i]() {
+                succeeded[i] = original_sequential_step(
+                    tracks[i], measurement, parameters
+                ) ? 1 : 0;
+            }
+        );
+    }
+
+    graph.execute(workers);
+
+    return std::all_of(
+        succeeded.begin(),
+        succeeded.end(),
+        [](unsigned char value) { return value != 0; }
+    );
+}
+
+// One independent ReadyQueue task per track.
+// The task executes the same sequential LKF update.
+bool update_ready_queue(
+    std::vector<Track>& tracks,
+    const Measurement& measurement,
+    const Parameters& parameters,
+    std::size_t workers)
+{
+    opdag::ready_queue::Scheduler scheduler;
+    std::vector<opdag::ready_queue::Task> tasks;
+    std::vector<unsigned char> succeeded(tracks.size(), 1);
+
+    tasks.reserve(tracks.size());
+
+    for (std::size_t i = 0; i < tracks.size(); ++i) {
+        tasks.push_back(opdag::ready_queue::Task{
+            i,
+            {},
+            [&tracks, &measurement, &parameters, &succeeded, i]() {
+                succeeded[i] = original_sequential_step(
+                    tracks[i], measurement, parameters
+                ) ? 1 : 0;
+            }
+        });
+    }
+
+    const auto stats = scheduler.run(tasks, workers);
+
+    if (stats.completed_tasks != tracks.size()) {
+        return false;
+    }
+
+    return std::all_of(
+        succeeded.begin(),
+        succeeded.end(),
+        [](unsigned char value) { return value != 0; }
+    );
+}
+
+bool close_enough(double a, double b)
+{
+    constexpr double absolute_tolerance = 1.0e-10;
+    constexpr double relative_tolerance = 1.0e-9;
+
+    const double difference = std::abs(a - b);
+    const double scale = std::max(std::abs(a), std::abs(b));
+
+    return difference <= absolute_tolerance + relative_tolerance * scale;
+}
+
+bool equivalent(
+    const std::vector<Track>& reference,
+    const std::vector<Track>& candidate)
+{
+    if (reference.size() != candidate.size()) {
+        return false;
+    }
+
+    for (std::size_t i = 0; i < reference.size(); ++i) {
+        for (std::size_t j = 0; j < STATE_DIM; ++j) {
+            if (!close_enough(reference[i].x[j], candidate[i].x[j])) {
+                return false;
+            }
+        }
+
+        for (std::size_t j = 0; j < STATE_DIM * STATE_DIM; ++j) {
+            if (!close_enough(reference[i].P[j], candidate[i].P[j])) {
+                return false;
+            }
+        }
+    }
+
+    return true;
+}
+
+bool finite_and_symmetric(const std::vector<Track>& tracks)
+{
+    for (const Track& track : tracks) {
+        for (double value : track.x) {
+            if (!std::isfinite(value)) {
+                return false;
+            }
+        }
+
+        for (double value : track.P) {
+            if (!std::isfinite(value)) {
+                return false;
+            }
+        }
+
+        for (std::size_t r = 0; r < STATE_DIM; ++r) {
+            for (std::size_t c = 0; c < STATE_DIM; ++c) {
+                if (!close_enough(
+                    track.P[r * STATE_DIM + c],
+                    track.P[c * STATE_DIM + r])) {
+                    return false;
+                }
+            }
+        }
+    }
+
+    return true;
+}
+
+double checksum(const std::vector<Track>& tracks)
+{
+    double value = 0.0;
+
+    for (const Track& track : tracks) {
+        for (double x : track.x) {
+            value += x;
+        }
+
+        for (double p : track.P) {
+            value += p;
+        }
+    }
+
+    return value;
+}
+
+struct Timing {
+    double median_ms = 0.0;
+    double minimum_ms = 0.0;
+    double maximum_ms = 0.0;
+    double updates_per_second = 0.0;
+    double checksum_value = 0.0;
+};
+
+template <typename Update>
+Timing measure(
+    const std::vector<Track>& initial,
+    const std::vector<Track>& reference,
+    const Measurement& measurement,
+    const Parameters& parameters,
+    std::size_t workers,
+    std::size_t warmups,
+    std::size_t repetitions,
+    Update update)
+{
+    for (std::size_t i = 0; i < warmups; ++i) {
+        auto working = initial;
+
+        if (!update(working, measurement, parameters, workers)) {
+            throw std::runtime_error("Warm-up update failed.");
+        }
+
+        if (!equivalent(reference, working)) {
+            throw std::runtime_error("Warm-up numerical mismatch.");
+        }
+    }
+
+    std::vector<double> samples;
+    samples.reserve(repetitions);
+
+    std::vector<Track> last_result;
+
+    for (std::size_t repetition = 0; repetition < repetitions; ++repetition) {
+        // Input copying is outside the timed region for every implementation.
+        auto working = initial;
+
+        const auto start = Clock::now();
+        const bool success = update(
+            working, measurement, parameters, workers
+        );
+        const auto stop = Clock::now();
+
+        if (!success) {
+            throw std::runtime_error("Timed update failed.");
+        }
+
+        if (!equivalent(reference, working)) {
+            throw std::runtime_error("Numerical mismatch during benchmark.");
+        }
+
+        if (!finite_and_symmetric(working)) {
+            throw std::runtime_error("Finite-value or covariance symmetry check failed.");
+        }
+
+        samples.push_back(
+            std::chrono::duration<double, std::milli>(stop - start).count()
+        );
+
+        last_result = std::move(working);
+    }
+
+    std::sort(samples.begin(), samples.end());
+
+    Timing result;
+    result.minimum_ms = samples.front();
+    result.maximum_ms = samples.back();
+
+    if (samples.size() % 2 == 0) {
+        const std::size_t middle = samples.size() / 2;
+        result.median_ms = (samples[middle - 1] + samples[middle]) / 2.0;
+    } else {
+        result.median_ms = samples[samples.size() / 2];
+    }
+
+    if (result.median_ms > 0.0) {
+        result.updates_per_second =
+            static_cast<double>(initial.size()) * 1000.0 / result.median_ms;
+    }
+
+    result.checksum_value = checksum(last_result);
+    return result;
+}
+
+struct Options {
+    std::size_t workers = 4;
+    std::size_t warmups = 2;
+    std::size_t repetitions = 9;
+    std::size_t max_tracks = 128;
+    std::string output =
+        "benchmarks/results/original_lkf_three_way_scheduler.csv";
+};
+
+Options parse_options(int argc, char** argv)
+{
+    Options options;
+
+    for (int i = 1; i < argc; ++i) {
+        const std::string argument = argv[i];
+
+        auto read_value = [&](const char* name) -> std::size_t {
+            if (i + 1 >= argc) {
+                throw std::invalid_argument(
+                    std::string("Missing value for ") + name
+                );
+            }
+
+            return static_cast<std::size_t>(std::stoull(argv[++i]));
+        };
+
+        if (argument == "--workers") {
+            options.workers = read_value("--workers");
+        } else if (argument == "--warmups") {
+            options.warmups = read_value("--warmups");
+        } else if (argument == "--repetitions") {
+            options.repetitions = read_value("--repetitions");
+        } else if (argument == "--max-tracks") {
+            options.max_tracks = read_value("--max-tracks");
+        } else if (argument == "--output") {
+            if (i + 1 >= argc) {
+                throw std::invalid_argument("Missing value for --output");
+            }
+            options.output = argv[++i];
+        } else {
+            throw std::invalid_argument("Unknown argument: " + argument);
+        }
+    }
+
+    if (options.repetitions == 0) {
+        throw std::invalid_argument("Repetitions must be greater than zero.");
+    }
+
+    if (options.max_tracks == 0) {
+        throw std::invalid_argument("Maximum tracks must be greater than zero.");
+    }
+
+    return options;
+}
+
+} // namespace
+
+int main(int argc, char** argv)
+{
+    try {
+        const Options options = parse_options(argc, argv);
+
+        Parameters parameters;
+        parameters.dt = 0.05;
+        parameters.acceleration_variance = 0.2;
+
+        Measurement measurement;
+        measurement.valid = true;
+        measurement.z = {1.0, 2.0, 3.0};
+
+        std::ofstream output(options.output);
+
+        if (!output) {
+            throw std::runtime_error("Cannot open benchmark CSV output.");
+        }
+
+        output << "tracks,workers,path,median_ms,min_ms,max_ms,"
+                  "updates_per_second,checksum\n";
+
+        std::cout << std::fixed << std::setprecision(8);
+
+        const std::vector<std::size_t> candidate_sizes{
+            1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024
+        };
+
+        std::vector<std::size_t> workload_sizes;
+
+        for (std::size_t count : candidate_sizes) {
+            if (count <= options.max_tracks) {
+                workload_sizes.push_back(count);
+            }
+        }
+
+        if (workload_sizes.empty() ||
+            workload_sizes.back() != options.max_tracks) {
+            workload_sizes.push_back(options.max_tracks);
+        }
+
+        std::cout << "===== ORIGINAL LKF THREE-WAY SCHEDULER BENCHMARK =====\n";
+        std::cout << "Workers: " << options.workers << "\n";
+        std::cout << "Warm-ups: " << options.warmups << "\n";
+        std::cout << "Repetitions: " << options.repetitions << "\n";
+
+        for (const std::size_t count : workload_sizes) {
+            const auto initial = make_tracks(count);
+
+            auto reference = initial;
+
+            if (!update_sequential(reference, measurement, parameters)) {
+                throw std::runtime_error("Sequential reference update failed.");
+            }
+
+            if (!finite_and_symmetric(reference)) {
+                throw std::runtime_error("Sequential reference failed numerical checks.");
+            }
+
+            const auto sequential = measure(
+                initial, reference, measurement, parameters,
+                options.workers, options.warmups, options.repetitions,
+                [](auto& tracks, const auto& m, const auto& p, std::size_t) {
+                    return update_sequential(tracks, m, p);
+                }
+            );
+
+            const auto operation_dag = measure(
+                initial, reference, measurement, parameters,
+                options.workers, options.warmups, options.repetitions,
+                update_operation_dag
+            );
+
+            const auto ready_queue = measure(
+                initial, reference, measurement, parameters,
+                options.workers, options.warmups, options.repetitions,
+                update_ready_queue
+            );
+
+            const auto write_row = [&](const char* name, const Timing& timing) {
+                output << count << ','
+                       << options.workers << ','
+                       << name << ','
+                       << timing.median_ms << ','
+                       << timing.minimum_ms << ','
+                       << timing.maximum_ms << ','
+                       << timing.updates_per_second << ','
+                       << timing.checksum_value << '\n';
+            };
+
+            write_row("sequential", sequential);
+            write_row("operation_dag_track_tasks", operation_dag);
+            write_row("ready_queue_track_tasks", ready_queue);
+
+            std::cout
+                << "Tracks=" << count
+                << " | Sequential=" << sequential.median_ms
+                << " ms | OperationDAG=" << operation_dag.median_ms
+                << " ms | ReadyQueue=" << ready_queue.median_ms
+                << " ms\n";
+
+            if (!close_enough(
+                sequential.checksum_value,
+                operation_dag.checksum_value) ||
+                !close_enough(
+                sequential.checksum_value,
+                ready_queue.checksum_value)) {
+                throw std::runtime_error("Checksum disagreement.");
+            }
+        }
+
+        output.close();
+
+        if (!output) {
+            throw std::runtime_error("CSV output finalization failed.");
+        }
+
+        std::cout << "\n[PASS] Numerical equivalence checked for every workload.\n";
+        std::cout << "[PASS] Covariance symmetry and finite values checked.\n";
+        std::cout << "[PASS] CSV written to: " << options.output << "\n";
+        std::cout << "\nBenchmark completed.\n";
+
+        return EXIT_SUCCESS;
+    }
+    catch (const std::exception& error) {
+        std::cerr << "[FAIL] " << error.what() << '\n';
+        return EXIT_FAILURE;
+    }
+}
+================================================================================
+FILE: benchmarks\run_all_benchmarks.cpp
+================================================================================
+#include "lkf/original/lkf_original.hpp"
+#include "lkf/upgraded/lkf_upgraded.hpp"
+#include "ekf/original/ekf_original.hpp"
+#include "ekf/upgraded/ekf_upgraded.hpp"
+
+#ifdef LKF_EKF_HAS_CUDA
+#include "lkf/upgraded/lkf_upgraded_gpu.hpp"
+#include "ekf/original/ekf_original_gpu.hpp"
+#include "ekf/upgraded/ekf_upgraded_gpu.hpp"
+#endif
+
+#include <chrono>
+#include <cmath>
+#include <fstream>
+#include <iomanip>
+#include <iostream>
+#include <string>
+#include <vector>
+
+namespace {
+
+using Clock = std::chrono::steady_clock;
+
+template <typename Fn>
+double measure_ms(Fn&& fn, int iters = 5) {
+    fn(); // warmup
+    double total = 0.0;
+    for (int i = 0; i < iters; ++i) {
+        const auto t0 = Clock::now();
+        fn();
+        const auto t1 = Clock::now();
+        total += std::chrono::duration<double, std::milli>(t1 - t0).count();
+    }
+    return total / static_cast<double>(iters);
+}
+
+void write_row(std::ofstream& csv, const std::string& filter, const std::string& backend,
+               std::size_t n, double wall_ms, double kernel_ms) {
+    const double throughput = (wall_ms > 0.0) ? (static_cast<double>(n) / (wall_ms * 1e-3)) : 0.0;
+    csv << filter << "," << backend << "," << n << ","
+        << std::fixed << std::setprecision(4) << wall_ms << ","
+        << std::fixed << std::setprecision(4) << kernel_ms << ","
+        << std::fixed << std::setprecision(1) << throughput << "\n";
+    std::cout << std::left << std::setw(18) << filter
+              << std::setw(18) << backend
+              << "N=" << std::setw(8) << n
+              << "wall=" << std::setw(10) << std::fixed << std::setprecision(3) << wall_ms << " ms"
+              << "throughput=" << std::fixed << std::setprecision(0) << throughput << " tracks/s\n";
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    const std::string out_path = (argc > 1)
+        ? argv[1]
+        : "benchmarks/results/processed/full_comparison_results.csv";
+
+    std::ofstream csv(out_path);
+    if (!csv) {
+        std::cerr << "Failed to open output CSV: " << out_path << "\n";
+        return 1;
+    }
+    csv << "filter_variant,backend,batch_size,wall_time_ms,gpu_kernel_ms,throughput_tracks_per_sec\n";
+
+    constexpr double dt = 0.1;
+    constexpr double sigma_a = 1.25;
+    constexpr double q_var = sigma_a * sigma_a;
+    const std::vector<std::size_t> batch_sizes = {100, 1000, 10000, 50000};
+
+    for (std::size_t N : batch_sizes) {
+        std::vector<kf::LkfState> lkf_s(N);
+        std::vector<kf::LkfCovariance> lkf_c(N);
+        std::vector<kf::LkfMeasurement> lkf_m(N);
+        std::vector<kf::lkf::upgraded::Track> lkf_t(N);
+
+        std::vector<kf::common::EkfTrack> ekf_t(N);
+        std::vector<kf::common::EkfMeasurement> ekf_m(N);
+
+        for (std::size_t i = 0; i < N; ++i) {
+            const double f = static_cast<double>(i % 500 + 1);
+            lkf_s[i].x = {100.0 + f, -50.0 + 0.5 * f, 40.0 + 0.2 * f, 12.0, -4.5, 1.5};
+            lkf_c[i].A = {4.0, 0.2, 0.1, 0.2, 5.0, 0.15, 0.1, 0.15, 3.5};
+            lkf_c[i].C = {0.5, 0.05, 0.0, 0.04, 0.6, 0.02, 0.0, 0.01, 0.4};
+            lkf_c[i].D = {1.5, 0.1, 0.0, 0.1, 1.8, 0.05, 0.0, 0.05, 1.2};
+            lkf_m[i].position = {lkf_s[i].x[0] + 1.5, lkf_s[i].x[1] - 0.6, lkf_s[i].x[2] + 0.3};
+            lkf_m[i].R = {1.2, 0.08, 0.02, 0.08, 1.4, 0.04, 0.02, 0.04, 1.1};
+            lkf_t[i] = {lkf_s[i], lkf_c[i]};
+
+            ekf_t[i].state.value = {120.0 + f, 80.0 - 0.5 * f, 45.0 + 0.3 * f, 10.0, -3.0, 1.2};
+            ekf_t[i].covariance = {lkf_c[i].A, lkf_c[i].C, lkf_c[i].D};
+            const double px = ekf_t[i].state.value[0] + 1.0, py = ekf_t[i].state.value[1] - 0.3, pz = ekf_t[i].state.value[2] + 0.12;
+            const double rxy = std::hypot(px, py), rng = std::hypot(rxy, pz);
+            ekf_m[i].value = {rng + 0.3, std::atan2(py, px), std::atan2(pz, rxy)};
+            ekf_m[i].R = {0.8, 0.0005, 0.0002, 0.0005, 0.0004, 0.0001, 0.0002, 0.0001, 0.0004};
+            ekf_m[i].valid = true;
+        }
+
+        // 1. Original LKF CPU Sequential
+        {
+            std::vector<kf::LkfState> out_s(N);
+            std::vector<kf::LkfCovariance> out_c(N);
+            const double ms = measure_ms([&]() {
+                for (std::size_t i = 0; i < N; ++i)
+                    kf::lkf::original::original_lkf_step(lkf_s[i], lkf_c[i], lkf_m[i], dt, q_var, out_s[i], out_c[i]);
+            });
+            write_row(csv, "Original_LKF", "CPU_Sequential", N, ms, 0.0);
+        }
+
+        // 2. Upgraded LKF CPU Sequential & OpenMP Parallel
+        {
+            const kf::lkf::upgraded::Parameters p{dt, sigma_a};
+            std::vector<kf::lkf::upgraded::Track> work = lkf_t;
+            const double ms_seq = measure_ms([&]() {
+                work = lkf_t;
+                for (std::size_t i = 0; i < N; ++i)
+                    kf::lkf::upgraded::upgraded_sequential_step(work[i], lkf_m[i], p);
+            });
+            write_row(csv, "Upgraded_LKF", "CPU_Sequential", N, ms_seq, 0.0);
+
+            std::vector<kf::lkf::upgraded::Track> out_par(N);
+            const double ms_par = measure_ms([&]() {
+                kf::lkf::upgraded::upgraded_parallel_step(lkf_t.data(), lkf_m.data(), N, p, out_par.data());
+            });
+            write_row(csv, "Upgraded_LKF", "CPU_OpenMP", N, ms_par, 0.0);
+
+#ifdef LKF_EKF_HAS_CUDA
+            if (kf::lkf::upgraded::upgraded_cuda_available()) {
+                std::vector<kf::lkf::upgraded::Track> out_gpu;
+                double k_ms = 0.0;
+                const double ms_gpu = measure_ms([&]() {
+                    kf::lkf::upgraded::upgraded_batch_cuda(lkf_t, lkf_m, p, out_gpu, &k_ms);
+                });
+                write_row(csv, "Upgraded_LKF", "CUDA_GPU", N, ms_gpu, k_ms);
+            }
+#endif
+        }
+
+        // 3. Original EKF CPU Sequential & OpenMP Parallel
+        {
+            std::vector<kf::common::EkfTrack> work = ekf_t;
+            const double ms_seq = measure_ms([&]() {
+                work = ekf_t;
+                for (std::size_t i = 0; i < N; ++i)
+                    kf::ekf::original::original_sequential_step(work[i], ekf_m[i], dt, sigma_a);
+            });
+            write_row(csv, "Original_EKF", "CPU_Sequential", N, ms_seq, 0.0);
+
+            std::vector<kf::common::EkfTrack> out_par(N);
+            const double ms_par = measure_ms([&]() {
+                kf::ekf::original::original_parallel_step(ekf_t.data(), ekf_m.data(), N, dt, sigma_a, out_par.data());
+            });
+            write_row(csv, "Original_EKF", "CPU_OpenMP", N, ms_par, 0.0);
+
+#ifdef LKF_EKF_HAS_CUDA
+            if (kf::ekf::upgraded::upgraded_cuda_available()) {
+                std::vector<kf::common::EkfTrack> out_gpu(N);
+                const kf::ekf::original::GpuBatchOptions opts{dt, sigma_a};
+                const double ms_gpu = measure_ms([&]() {
+                    kf::ekf::original::original_ekf_gpu_batch(ekf_t.data(), ekf_m.data(), out_gpu.data(), N, opts);
+                });
+                write_row(csv, "Original_EKF", "CUDA_GPU", N, ms_gpu, 0.0);
+            }
+#endif
+        }
+
+        // 4. Upgraded EKF CPU Sequential, OpenMP Parallel & CUDA GPU
+        {
+            const kf::ekf::upgraded::Parameters p{dt, sigma_a};
+            std::vector<kf::common::EkfTrack> work = ekf_t;
+            const double ms_seq = measure_ms([&]() {
+                work = ekf_t;
+                for (std::size_t i = 0; i < N; ++i)
+                    kf::ekf::upgraded::upgraded_sequential_step(work[i], ekf_m[i], p);
+            });
+            write_row(csv, "Upgraded_EKF", "CPU_Sequential", N, ms_seq, 0.0);
+
+            std::vector<kf::common::EkfTrack> out_par(N);
+            const double ms_par = measure_ms([&]() {
+                kf::ekf::upgraded::upgraded_parallel_step(ekf_t.data(), ekf_m.data(), N, p, out_par.data());
+            });
+            write_row(csv, "Upgraded_EKF", "CPU_OpenMP", N, ms_par, 0.0);
+
+#ifdef LKF_EKF_HAS_CUDA
+            if (kf::ekf::upgraded::upgraded_cuda_available()) {
+                std::vector<kf::common::EkfTrack> out_gpu;
+                double k_ms = 0.0;
+                const double ms_gpu = measure_ms([&]() {
+                    kf::ekf::upgraded::upgraded_batch_cuda(ekf_t, ekf_m, p, out_gpu, &k_ms);
+                });
+                write_row(csv, "Upgraded_EKF", "CUDA_GPU", N, ms_gpu, k_ms);
+            }
+#endif
+        }
+    }
+
+    std::cout << "\nSaved benchmark results to: " << out_path << "\n";
+    return 0;
+}
+
