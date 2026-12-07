@@ -1,14 +1,13 @@
-﻿#pragma once
+#pragma once
+#include "ekf/upgraded/ekf_upgraded_types.hpp"
 
-#include "ekf/ekf_types.hpp"
+namespace kf::ekf::upgraded {
 
-namespace kf::ekf::upgraded::steps {
-
-void predict_covariance(
-    EKFCovariance& covariance,
-    const EKFState& state,
-    double delta_time,
-    const EKFNoise& noise
+bool predict_covariance(
+    const Covariance& previous,
+    double dt,
+    double acceleration_noise_std,
+    Covariance& predicted
 );
 
-} // namespace kf::ekf::upgraded::steps
+}

@@ -1,14 +1,12 @@
-﻿#pragma once
-
-#include "ekf/ekf_types.hpp"
+#pragma once
+#include "ekf/upgraded/ekf_upgraded_types.hpp"
 
 namespace kf::ekf::upgraded {
 
-void correct_state(
-    const EkfState& predicted_state,
-    const EkfKalmanGain& gain,
-    const EkfInnovation& innovation,
-    EkfState& corrected_state
+bool correct_state(
+    const State& predicted,
+    Workspace& workspace,
+    State& corrected
 );
 
 }

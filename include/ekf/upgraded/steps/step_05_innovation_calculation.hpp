@@ -1,13 +1,11 @@
-﻿#pragma once
+#pragma once
+#include "ekf/upgraded/ekf_upgraded_types.hpp"
 
-#include "ekf/ekf_types.hpp"
+namespace kf::ekf::upgraded {
 
-namespace kf::ekf::upgraded::steps {
-
-void calculate_innovation(
-    const EKFMeasurement& measurement,
-    const EKFMeasurement& predicted_measurement,
-    EKFInnovation& innovation
+bool calculate_innovation(
+    const Measurement& measurement,
+    Workspace& workspace
 );
 
-} // namespace kf::ekf::upgraded::steps
+}

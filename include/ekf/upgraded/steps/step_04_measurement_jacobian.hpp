@@ -1,12 +1,11 @@
-﻿#pragma once
+#pragma once
+#include "ekf/upgraded/ekf_upgraded_types.hpp"
 
-#include "ekf/ekf_types.hpp"
+namespace kf::ekf::upgraded {
 
-namespace kf::ekf::upgraded::steps {
-
-void compute_measurement_jacobian(
-    const EKFState& state,
-    EKFMeasurementJacobian& jacobian
+bool calculate_measurement_jacobian(
+    const State& predicted,
+    Workspace& workspace
 );
 
-} // namespace kf::ekf::upgraded::steps
+}

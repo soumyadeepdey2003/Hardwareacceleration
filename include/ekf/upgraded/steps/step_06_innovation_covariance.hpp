@@ -1,14 +1,12 @@
-﻿#pragma once
-
-#include "ekf/ekf_types.hpp"
+#pragma once
+#include "ekf/upgraded/ekf_upgraded_types.hpp"
 
 namespace kf::ekf::upgraded {
 
 bool calculate_innovation_covariance(
-    const EkfCovariance& predicted_covariance,
-    const EkfMeasurementJacobian& jacobian,
-    const EkfMeasurementCovariance& measurement_covariance,
-    EkfInnovationCovariance& innovation_covariance
+    const Covariance& predicted,
+    const Measurement& measurement,
+    Workspace& workspace
 );
 
 }

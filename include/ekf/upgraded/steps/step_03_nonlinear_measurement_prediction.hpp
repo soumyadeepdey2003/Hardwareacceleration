@@ -1,12 +1,11 @@
-﻿#pragma once
+#pragma once
+#include "ekf/upgraded/ekf_upgraded_types.hpp"
 
-#include "ekf/ekf_types.hpp"
+namespace kf::ekf::upgraded {
 
-namespace kf::ekf::upgraded::steps {
-
-void predict_measurement(
-    const EKFState& state,
-    EKFMeasurement& predicted_measurement
+bool predict_measurement(
+    const State& predicted,
+    Workspace& workspace
 );
 
-} // namespace kf::ekf::upgraded::steps
+}

@@ -1,9 +1,9 @@
-﻿#pragma once
+#pragma once
 
 #include "ekf/upgraded/ekf_upgraded.hpp"
 
 namespace kf::ekf::upgraded {
 
-constexpr unsigned int stage_count = 10;
+inline constexpr unsigned int upgraded_stage_count = 10;
 
 }
