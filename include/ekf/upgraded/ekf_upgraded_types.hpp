@@ -4,13 +4,24 @@
 
 namespace kf::ekf::upgraded {
 
-using State = kf::common::EkfState;
-using Covariance = kf::common::EkfCovariance;
-using Measurement = kf::common::EkfMeasurement;
-using Workspace = kf::common::EkfWorkspace;
-using Innovation = kf::common::EkfInnovation;
-using KalmanGain = kf::common::EkfKalmanGain;
-using Jacobian = kf::common::EkfJacobian;
-using InnovationCovariance = kf::common::EkfInnovationCovariance;
+using EkfState = kf::common::EkfState;
+using EkfCovariance = kf::common::EkfCovariance;
+using EkfMeasurement = kf::common::EkfMeasurement;
+using EkfTrack = kf::common::EkfTrack;
+using EkfWorkspace = kf::common::EkfWorkspace;
+using EkfInnovation = kf::common::EkfInnovation;
+using EkfKalmanGain = kf::common::EkfKalmanGain;
+using EkfJacobian = kf::common::EkfJacobian;
+using EkfInnovationCovariance =
+    kf::common::EkfInnovationCovariance;
+
+using State = EkfState;
+using Covariance = EkfCovariance;
+using Measurement = EkfMeasurement;
+using Workspace = EkfWorkspace;
+using Innovation = EkfInnovation;
+using KalmanGain = EkfKalmanGain;
+using Jacobian = EkfJacobian;
+using InnovationCovariance = EkfInnovationCovariance;
 
 }

@@ -1,27 +1,56 @@
-﻿#include <vector>
+#include "ekf/upgraded/ekf_upgraded.hpp"
+
+#include <cstddef>
+#include <vector>
+
+#ifdef _OPENMP
 #include <omp.h>
+#endif
 
-namespace lkf_ekf::ekf::upgraded {
+namespace kf::ekf::upgraded {
 
-struct ParallelScalarTrack {
-    double x[6]{};
-};
-
-void predict_parallel(
-    std::vector<ParallelScalarTrack>& tracks,
-    double dt)
+bool upgraded_parallel_step(
+    const EkfTrack* input_tracks,
+    const EkfMeasurement* measurements,
+    std::size_t count,
+    double dt,
+    double acceleration_noise_std,
+    EkfTrack* output_tracks)
 {
-    const long long count =
-        static_cast<long long>(tracks.size());
+    if (count == 0)
+        return true;
 
+    if (!input_tracks || !measurements || !output_tracks)
+        return false;
+
+    std::vector<unsigned char> success(count, 0);
+
+    #ifdef _OPENMP
     #pragma omp parallel for schedule(static)
-    for (long long i = 0; i < count; ++i) {
-        auto& x = tracks[static_cast<std::size_t>(i)].x;
+    #endif
+    for (long long i = 0;
+         i < static_cast<long long>(count);
+         ++i)
+    {
+        EkfTrack local = input_tracks[i];
 
-        x[0] += dt * x[3];
-        x[1] += dt * x[4];
-        x[2] += dt * x[5];
+        success[static_cast<std::size_t>(i)] =
+            upgraded_sequential_step(
+                local,
+                measurements[i],
+                dt,
+                acceleration_noise_std
+            ) ? 1 : 0;
+
+        if (success[static_cast<std::size_t>(i)])
+            output_tracks[i] = local;
     }
+
+    for (std::size_t i = 0; i < count; ++i)
+        if (!success[i])
+            return false;
+
+    return true;
 }
 
-} // namespace lkf_ekf::ekf::upgraded
+}
