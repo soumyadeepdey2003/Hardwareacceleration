@@ -47,3 +47,6 @@ if(LKF_EKF_BUILD_TESTS)
     add_subdirectory(core/scalar_lkf)
     add_subdirectory(core/scalar_lkf/validation)
 endif()
+
+# UPGRADED_EKF_CPU_INTEGRATION
+add_subdirectory(src/ekf/upgraded)

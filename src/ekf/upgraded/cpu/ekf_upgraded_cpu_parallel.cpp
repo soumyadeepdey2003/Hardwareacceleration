@@ -1,15 +1,8 @@
-#include "ekf/upgraded/ekf_upgraded.hpp"
+#include "ekf/upgraded/cpu/ekf_upgraded_cpu.hpp"
 
-#include <cstddef>
-#include <vector>
+namespace kf::ekf::upgraded::cpu {
 
-#ifdef _OPENMP
-#include <omp.h>
-#endif
-
-namespace kf::ekf::upgraded {
-
-bool upgraded_parallel_step(
+bool parallel_step(
     const EkfTrack* input_tracks,
     const EkfMeasurement* measurements,
     std::size_t count,
@@ -17,40 +10,14 @@ bool upgraded_parallel_step(
     double acceleration_noise_std,
     EkfTrack* output_tracks)
 {
-    if (count == 0)
-        return true;
-
-    if (!input_tracks || !measurements || !output_tracks)
-        return false;
-
-    std::vector<unsigned char> success(count, 0);
-
-    #ifdef _OPENMP
-    #pragma omp parallel for schedule(static)
-    #endif
-    for (long long i = 0;
-         i < static_cast<long long>(count);
-         ++i)
-    {
-        EkfTrack local = input_tracks[i];
-
-        success[static_cast<std::size_t>(i)] =
-            upgraded_sequential_step(
-                local,
-                measurements[i],
-                dt,
-                acceleration_noise_std
-            ) ? 1 : 0;
-
-        if (success[static_cast<std::size_t>(i)])
-            output_tracks[i] = local;
-    }
-
-    for (std::size_t i = 0; i < count; ++i)
-        if (!success[i])
-            return false;
-
-    return true;
+    return upgraded_parallel_step(
+        input_tracks,
+        measurements,
+        count,
+        dt,
+        acceleration_noise_std,
+        output_tracks
+    );
 }
 
 }

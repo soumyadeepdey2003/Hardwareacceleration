@@ -1,11 +1,19 @@
-#include "ekf/upgraded/ekf_upgraded.hpp"
+#include "ekf/upgraded/cpu/ekf_upgraded_cpu.hpp"
 
-namespace kf::ekf::upgraded {
+namespace kf::ekf::upgraded::cpu {
 
-// Public CPU implementation is provided through:
-// upgraded_sequential_step()
-// upgraded_parallel_step()
-
-static_assert(stage_count == 10);
+bool sequential_step(
+    EkfTrack& track,
+    const EkfMeasurement& measurement,
+    double dt,
+    double acceleration_noise_std)
+{
+    return upgraded_sequential_step(
+        track,
+        measurement,
+        dt,
+        acceleration_noise_std
+    );
+}
 
 }
