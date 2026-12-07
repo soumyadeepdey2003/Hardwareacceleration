@@ -1,0 +1,6 @@
+128K	/home/cvlab/Desktop/Hardwareacceleration/datasets/3D_ZeF20
+30G	/home/cvlab/Desktop/Hardwareacceleration/datasets/KITTI_Tracking
+604K	/home/cvlab/Desktop/Hardwareacceleration/datasets/MOT17
+128K	/home/cvlab/Desktop/Hardwareacceleration/datasets/MOT20
+12K	/home/cvlab/Desktop/Hardwareacceleration/datasets/synthetic
+17M	/home/cvlab/Desktop/Hardwareacceleration/datasets/UA_DETRAC

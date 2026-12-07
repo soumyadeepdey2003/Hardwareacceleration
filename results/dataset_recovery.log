@@ -1,0 +1,73 @@
+==========================================
+ LKF-EKF DATASET RECOVERY
+==========================================
+Mon Dec  7 02:51:41 PM IST 2026
+
+========== MOT17 ==========
+Current destination:
+33G	/home/cvlab/Desktop/Hardwareacceleration/datasets/MOT17
+Final destination:
+33G	/home/cvlab/Desktop/Hardwareacceleration/datasets/MOT17
+
+========== MOT20 ==========
+Current destination:
+33G	/home/cvlab/Desktop/Hardwareacceleration/datasets/MOT20
+Final destination:
+33G	/home/cvlab/Desktop/Hardwareacceleration/datasets/MOT20
+
+========== KITTI_Tracking ==========
+Current destination:
+32G	/home/cvlab/Desktop/Hardwareacceleration/datasets/KITTI_Tracking
+Found: /home/cvlab/cv-workstation/LKF--EKF/datasets/KITTI_Tracking (30G)
+Recovering missing files...
+              0B   0%       0B/s    0:00:00 (xfr#0, ir-chk=1172/1179)              0B   0%       0B/s    0:00:00 (xfr#0, ir-chk=1170/1179)              0B   0%       0B/s    0:00:00 (xfr#0, ir-chk=1141/1179)              0B   0%       0B/s    0:00:00 (xfr#0, ir-chk=1112/1179)              0B   0%       0B/s    0:00:00 (xfr#0, ir-chk=1068/1600)              0B   0%       0B/s    0:00:00 (xfr#0, ir-chk=1730/2409)              0B   0%       0B/s    0:00:00 (xfr#0, ir-chk=1487/2409)              0B   0%       0B/s    0:00:00 (xfr#0, ir-chk=1230/2409)              0B   0%       0B/s    0:00:00 (xfr#0, ir-chk=1138/2738)              0B   0%       0B/s    0:00:00 (xfr#0, ir-chk=2019/4428)              0B   0%       0B/s    0:00:00 (xfr#0, ir-chk=1905/4428)              0B   0%       0B/s    0:00:00 (xfr#0, ir-chk=1690/4428)              0B   0%       0B/s    0:00:00 (xfr#0, ir-chk=1525/4428)              0B   0%       0B/s    0:00:00 (xfr#0, ir-chk=1176/4428)              0B   0%       0B/s    0:00:00 (xfr#0, ir-chk=1468/5896)              0B   0%       0B/s    0:00:00 (xfr#0, ir-chk=1696/6898)              0B   0%       0B/s    0:00:00 (xfr#0, ir-chk=1002/6898)              0B   0%       0B/s    0:00:00 (xfr#0, ir-chk=1551/7599)              0B   0%       0B/s    0:00:00 (xfr#0, ir-chk=1211/8109)              0B   0%       0B/s    0:00:00 (xfr#0, ir-chk=1399/8998)              0B   0%       0B/s    0:00:00 (xfr#0, ir-chk=1062/9171)              0B   0%       0B/s    0:00:00 (xfr#0, ir-chk=1396/9810)              0B   0%       0B/s    0:00:00 (xfr#0, ir-chk=1216/9810)              0B   0%       0B/s    0:00:00 (xfr#0, ir-chk=1242/10240)              0B   0%       0B/s    0:00:00 (xfr#0, ir-chk=1069/10240)              0B   0%       0B/s    0:00:00 (xfr#0, ir-chk=1182/10556)              0B   0%       0B/s    0:00:00 (xfr#0, ir-chk=1092/10902)              0B   0%       0B/s    0:00:00 (xfr#0, ir-chk=1121/11361)              0B   0%       0B/s    0:00:00 (xfr#0, ir-chk=1252/11808)              0B   0%       0B/s    0:00:00 (xfr#0, ir-chk=1076/11808)              0B   0%       0B/s    0:00:00 (xfr#0, ir-chk=1139/12041)              0B   0%       0B/s    0:00:00 (xfr#0, ir-chk=1054/12041)              0B   0%       0B/s    0:00:00 (xfr#0, ir-chk=1023/12185)              0B   0%       0B/s    0:00:00 (xfr#0, ir-chk=1020/12185)              0B   0%       0B/s    0:00:00 (xfr#0, ir-chk=1020/12185)              0B   0%       0B/s    0:00:00 (xfr#0, ir-chk=1292/12499)              0B   0%       0B/s    0:00:00 (xfr#0, ir-chk=1138/12499)              0B   0%       0B/s    0:00:00 (xfr#0, ir-chk=1258/13066)              0B   0%       0B/s    0:00:00 (xfr#0, ir-chk=1025/13066)              0B   0%       0B/s    0:00:00 (xfr#0, ir-chk=1681/13866)              0B   0%       0B/s    0:00:00 (xfr#0, ir-chk=1367/13866)              0B   0%       0B/s    0:00:00 (xfr#0, ir-chk=1070/13866)              0B   0%       0B/s    0:00:00 (xfr#0, ir-chk=1070/13866)              0B   0%       0B/s    0:00:00 (xfr#0, ir-chk=1193/15059)              0B   0%       0B/s    0:00:00 (xfr#0, ir-chk=1097/15353)              0B   0%       0B/s    0:00:00 (xfr#0, ir-chk=1085/16144)              0B   0%       0B/s    0:00:00 (xfr#0, ir-chk=1273/16626)              0B   0%       0B/s    0:00:00 (xfr#0, ir-chk=1109/16835)              0B   0%       0B/s    0:00:00 (xfr#0, ir-chk=1031/16835)              0B   0%       0B/s    0:00:00 (xfr#0, ir-chk=1175/17319)              0B   0%       0B/s    0:00:00 (xfr#0, ir-chk=1069/17319)              0B   0%       0B/s    0:00:00 (xfr#0, ir-chk=1752/18378)              0B   0%       0B/s    0:00:00 (xfr#0, ir-chk=1543/18378)              0B   0%       0B/s    0:00:00 (xfr#0, ir-chk=1398/18378)              0B   0%       0B/s    0:00:00 (xfr#0, ir-chk=1059/18378)              0B   0%       0B/s    0:00:00 (xfr#0, to-chk=858/19236)               0B   0%       0B/s    0:00:00 (xfr#0, to-chk=21/19236)               0B   0%       0B/s    0:00:00 (xfr#0, to-chk=21/19236)              0B   0%       0B/s    0:00:00 (xfr#0, to-chk=0/19236) 
+Recovery successful.
+Found: /home/cvlab/kf_project/datasets/KITTI_Tracking (4.0K)
+Recovering missing files...
+              0B 100%       0B/s    0:00:00 (xfr#0, to-chk=0/1)
+Recovery successful.
+Final destination:
+32G	/home/cvlab/Desktop/Hardwareacceleration/datasets/KITTI_Tracking
+
+========== DanceTrack ==========
+Current destination:
+4.0K	/home/cvlab/Desktop/Hardwareacceleration/datasets/DanceTrack
+Final destination:
+4.0K	/home/cvlab/Desktop/Hardwareacceleration/datasets/DanceTrack
+
+========== 3D_ZeF20 ==========
+Current destination:
+128K	/home/cvlab/Desktop/Hardwareacceleration/datasets/3D_ZeF20
+Final destination:
+128K	/home/cvlab/Desktop/Hardwareacceleration/datasets/3D_ZeF20
+
+========== UA_DETRAC ==========
+Current destination:
+17M	/home/cvlab/Desktop/Hardwareacceleration/datasets/UA_DETRAC
+Found: /home/cvlab/cv-workstation/LKF--EKF/datasets/UA_DETRAC (17M)
+Recovering missing files...
+              0B   0%       0B/s    0:00:00 (xfr#0, to-chk=4/11)              0B   0%       0B/s    0:00:00 (xfr#0, to-chk=4/11)              0B   0%       0B/s    0:00:00 (xfr#0, to-chk=4/11)              0B   0%       0B/s    0:00:00 (xfr#0, to-chk=0/11)              0B   0%       0B/s    0:00:00 (xfr#0, to-chk=0/11)              0B   0%       0B/s    0:00:00 (xfr#0, to-chk=0/11)              0B   0%       0B/s    0:00:00 (xfr#0, to-chk=0/11)
+Recovery successful.
+Final destination:
+17M	/home/cvlab/Desktop/Hardwareacceleration/datasets/UA_DETRAC
+
+========== synthetic ==========
+Current destination:
+12K	/home/cvlab/Desktop/Hardwareacceleration/datasets/synthetic
+Found: /home/cvlab/cv-workstation/LKF--EKF/datasets/synthetic (12K)
+Recovering missing files...
+              0B 100%       0B/s    0:00:00 (xfr#0, to-chk=0/3)              0B 100%       0B/s    0:00:00 (xfr#0, to-chk=0/3)              0B 100%       0B/s    0:00:00 (xfr#0, to-chk=0/3)
+Recovery successful.
+Found: /home/cvlab/kf_project/datasets/synthetic (4.0K)
+Recovering missing files...
+              0B 100%       0B/s    0:00:00 (xfr#0, to-chk=0/1)
+Recovery successful.
+Final destination:
+12K	/home/cvlab/Desktop/Hardwareacceleration/datasets/synthetic
+
+==========================================
+RECOVERY FINISHED
+Report: /home/cvlab/Desktop/Hardwareacceleration/results/dataset_inventory.txt
+Log: /home/cvlab/Desktop/Hardwareacceleration/results/dataset_recovery.log
+==========================================
+Press Enter to close this recovery process...

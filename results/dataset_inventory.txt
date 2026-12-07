@@ -1,0 +1,31 @@
+DATASET INVENTORY
+Mon Dec  7 02:51:42 PM IST 2026
+
+================================
+MOT17
+33G	/home/cvlab/Desktop/Hardwareacceleration/datasets/MOT17
+36489
+================================
+MOT20
+33G	/home/cvlab/Desktop/Hardwareacceleration/datasets/MOT20
+35976
+================================
+KITTI_Tracking
+32G	/home/cvlab/Desktop/Hardwareacceleration/datasets/KITTI_Tracking
+30358
+================================
+DanceTrack
+4.0K	/home/cvlab/Desktop/Hardwareacceleration/datasets/DanceTrack
+0
+================================
+3D_ZeF20
+128K	/home/cvlab/Desktop/Hardwareacceleration/datasets/3D_ZeF20
+0
+================================
+UA_DETRAC
+17M	/home/cvlab/Desktop/Hardwareacceleration/datasets/UA_DETRAC
+4
+================================
+synthetic
+12K	/home/cvlab/Desktop/Hardwareacceleration/datasets/synthetic
+0
