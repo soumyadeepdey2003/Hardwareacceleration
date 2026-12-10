@@ -28,21 +28,21 @@ BatchTimingPoint benchmark_lkf_original(std::size_t n, const CalibrationConfig& 
     pt.batch_size = n;
 
     const double q_var = cfg.acceleration_noise_std * cfg.acceleration_noise_std;
-    std::vector<kf::LkfState> states(n);
-    std::vector<kf::LkfCovariance> covs(n);
-    std::vector<kf::LkfMeasurement> meas(n);
+    std::vector<kf::common::LkfState> states(n);
+    std::vector<kf::common::LkfCovariance> covs(n);
+    std::vector<kf::common::LkfMeasurement> meas(n);
 
     for (std::size_t i = 0; i < n; ++i) {
         const double s = static_cast<double>(i + 1) * 0.01;
-        states[i].x = {100.0 + s, -50.0 + s, 25.0 + s, 2.0, -1.5, 0.5};
+        states[i].value = {100.0 + s, -50.0 + s, 25.0 + s, 2.0, -1.5, 0.5};
         covs[i].A = {4.0, 0.0, 0.0, 0.0, 4.0, 0.0, 0.0, 0.0, 4.0};
         covs[i].D = {1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0};
         meas[i].position = {100.1 + s, -49.9 + s, 25.05 + s};
         meas[i].R = {0.25, 0.0, 0.0, 0.0, 0.25, 0.0, 0.0, 0.0, 0.25};
     }
 
-    std::vector<kf::LkfState> out_states(n);
-    std::vector<kf::LkfCovariance> out_covs(n);
+    std::vector<kf::common::LkfState> out_states(n);
+    std::vector<kf::common::LkfCovariance> out_covs(n);
 
     for (std::size_t w = 0; w < cfg.warmup_runs; ++w) {
         for (std::size_t i = 0; i < n; ++i) {
@@ -82,7 +82,7 @@ BatchTimingPoint benchmark_lkf_original(std::size_t n, const CalibrationConfig& 
         std::vector<kf::lkf::original::Track> gpu_in(n);
         std::vector<kf::lkf::Measurement> gpu_meas(n);
         for (std::size_t i = 0; i < n; ++i) {
-            gpu_in[i].state.value = states[i].x;
+            gpu_in[i].state.value = states[i].value;
             gpu_in[i].covariance.A = covs[i].A;
             gpu_in[i].covariance.C = covs[i].C;
             gpu_in[i].covariance.D = covs[i].D;
@@ -120,11 +120,11 @@ BatchTimingPoint benchmark_lkf_upgraded(std::size_t n, const CalibrationConfig& 
     pt.batch_size = n;
 
     std::vector<kf::lkf::upgraded::Track> tracks(n);
-    std::vector<kf::LkfMeasurement> meas(n);
+    std::vector<kf::lkf::upgraded::Measurement> meas(n);
 
     for (std::size_t i = 0; i < n; ++i) {
         const double s = static_cast<double>(i + 1) * 0.01;
-        tracks[i].state.x = {100.0 + s, -50.0 + s, 25.0 + s, 2.0, -1.5, 0.5};
+        tracks[i].state.value = {100.0 + s, -50.0 + s, 25.0 + s, 2.0, -1.5, 0.5};
         tracks[i].covariance.A = {4.0, 0.0, 0.0, 0.0, 4.0, 0.0, 0.0, 0.0, 4.0};
         tracks[i].covariance.D = {1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0};
         meas[i].position = {100.1 + s, -49.9 + s, 25.05 + s};

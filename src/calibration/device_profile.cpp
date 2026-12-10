@@ -45,6 +45,11 @@ DeviceProfile detect_device_profile() noexcept {
     profile.cuda_device_count = profile.cuda_available ? 1 : 0;
 #endif
 
+    #ifdef _OPENMP
+    profile.openmp_max_threads = omp_get_max_threads();
+#else
+    profile.openmp_max_threads = 1;
+#endif
     return profile;
 }
 

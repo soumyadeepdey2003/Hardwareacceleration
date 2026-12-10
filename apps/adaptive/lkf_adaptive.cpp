@@ -43,12 +43,12 @@ int main(int argc, char** argv) {
         const double accel_std = 0.5;
         const double q_var = accel_std * accel_std;
 
-        std::vector<kf::LkfState> states(batch_size);
-        std::vector<kf::LkfCovariance> covs(batch_size);
-        std::vector<kf::LkfMeasurement> meas(batch_size);
+        std::vector<kf::common::LkfState> states(batch_size);
+        std::vector<kf::common::LkfCovariance> covs(batch_size);
+        std::vector<kf::common::LkfMeasurement> meas(batch_size);
         for (std::size_t i = 0; i < batch_size; ++i) {
             const double offset = static_cast<double>(i) * 0.05;
-            states[i].x = {100.0 + offset, -40.0 + offset, 20.0 + offset, 2.5, -1.0, 0.25};
+            states[i].value = {100.0 + offset, -40.0 + offset, 20.0 + offset, 2.5, -1.0, 0.25};
             covs[i].A = {4.0, 0.0, 0.0, 0.0, 4.0, 0.0, 0.0, 0.0, 4.0};
             covs[i].D = {1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0};
             meas[i].position = {100.12 + offset, -40.05 + offset, 20.01 + offset};
@@ -61,7 +61,7 @@ int main(int argc, char** argv) {
             std::vector<kf::lkf::original::Track> gpu_in(batch_size);
             std::vector<kf::lkf::Measurement> gpu_m(batch_size);
             for (std::size_t i = 0; i < batch_size; ++i) {
-                gpu_in[i].state.value = states[i].x;
+                gpu_in[i].state.value = states[i].value;
                 gpu_in[i].covariance.A = covs[i].A;
                 gpu_in[i].covariance.C = covs[i].C;
                 gpu_in[i].covariance.D = covs[i].D;
@@ -83,8 +83,8 @@ int main(int argc, char** argv) {
             backend = use_parallel ? "CPU_PARALLEL" : "CPU_SEQUENTIAL";
             kf::common::Stopwatch sw;
             for (std::size_t i = 0; i < batch_size; ++i) {
-                kf::LkfState next_s{};
-                kf::LkfCovariance next_c{};
+                kf::common::LkfState next_s{};
+                kf::common::LkfCovariance next_c{};
                 if (!kf::lkf::original::original_lkf_step(
                         states[i], covs[i], meas[i], dt, q_var, next_s, next_c)) {
                     std::cerr << "Adaptive LKF Original CPU execution failed.\n";
@@ -93,17 +93,17 @@ int main(int argc, char** argv) {
                 states[i] = next_s;
             }
             elapsed_ms = sw.elapsed_milliseconds();
-            sample_x = states[0].x[0];
+            sample_x = states[0].value[0];
         }
     } else {
         const kf::lkf::upgraded::Parameters params{0.05, 0.5};
         std::vector<kf::lkf::upgraded::Track> in_tracks(batch_size);
         std::vector<kf::lkf::upgraded::Track> out_tracks(batch_size);
-        std::vector<kf::LkfMeasurement> meas(batch_size);
+        std::vector<kf::lkf::upgraded::Measurement> meas(batch_size);
 
         for (std::size_t i = 0; i < batch_size; ++i) {
             const double offset = static_cast<double>(i) * 0.05;
-            in_tracks[i].state.x = {100.0 + offset, -40.0 + offset, 20.0 + offset, 2.5, -1.0, 0.25};
+            in_tracks[i].state.value = {100.0 + offset, -40.0 + offset, 20.0 + offset, 2.5, -1.0, 0.25};
             in_tracks[i].covariance.A = {4.0, 0.0, 0.0, 0.0, 4.0, 0.0, 0.0, 0.0, 4.0};
             in_tracks[i].covariance.D = {1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0};
             meas[i].position = {100.12 + offset, -40.05 + offset, 20.01 + offset};
@@ -119,7 +119,7 @@ int main(int argc, char** argv) {
                 return 1;
             }
             elapsed_ms = sw.elapsed_milliseconds();
-            sample_x = out_tracks[0].state.x[0];
+            sample_x = out_tracks[0].state.value[0];
         } else
 #endif
         if (use_parallel) {
@@ -131,7 +131,7 @@ int main(int argc, char** argv) {
                 return 1;
             }
             elapsed_ms = sw.elapsed_milliseconds();
-            sample_x = out_tracks[0].state.x[0];
+            sample_x = out_tracks[0].state.value[0];
         } else {
             backend = "CPU_SEQUENTIAL";
             kf::common::Stopwatch sw;
@@ -142,7 +142,7 @@ int main(int argc, char** argv) {
                 }
             }
             elapsed_ms = sw.elapsed_milliseconds();
-            sample_x = in_tracks[0].state.x[0];
+            sample_x = in_tracks[0].state.value[0];
         }
     }
 

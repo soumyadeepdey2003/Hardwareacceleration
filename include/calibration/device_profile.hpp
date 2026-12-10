@@ -6,6 +6,7 @@
 namespace kf::calibration {
 
 struct DeviceProfile {
+    int openmp_max_threads = 1;
     std::string cpu_name = "Host CPU";
     unsigned int cpu_hardware_threads = 1;
     bool openmp_enabled = false;

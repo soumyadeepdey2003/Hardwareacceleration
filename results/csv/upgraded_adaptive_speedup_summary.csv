@@ -1,0 +1,12 @@
+workload_tier,representative_dataset,batch_tracks,lkf_orig_cpu_avg_ms,lkf_orig_gpu_e2e_ms,lkf_upg_adaptive_ms,lkf_upg_backend,lkf_upg_vs_orig_cpu_avg_x,lkf_upg_vs_orig_gpu_x,ekf_orig_cpu_avg_ms,ekf_orig_gpu_e2e_ms,ekf_upg_adaptive_ms,ekf_upg_backend,ekf_upg_vs_orig_cpu_avg_x,ekf_upg_vs_orig_gpu_x
+Low (Sparse),KITTI / MOT17-Sparse,32,0.0378,23.7741,0.006,CPU_SEQUENTIAL,6.3,3962.35,0.0117,0.2296,0.0044,CPU_PARALLEL,2.66,52.18
+Low (Sparse),KITTI / MOT17-Sparse,64,0.0179,0.2262,0.0053,CPU_PARALLEL,3.38,42.68,0.022,0.2083,0.0147,CPU_PARALLEL,1.5,14.17
+Medium (Urban),MOT17 / nuScenes-3D,128,0.034,0.2803,0.0085,CPU_PARALLEL,4.0,32.98,0.0444,0.2508,0.0124,CPU_PARALLEL,3.58,20.23
+Medium (Urban),MOT17 / nuScenes-3D,256,0.0721,0.3213,0.0157,CPU_PARALLEL,4.59,20.46,0.0863,0.2691,0.1096,CPU_PARALLEL,0.79,2.46
+Medium (Urban),MOT17 / nuScenes-3D,512,0.2933,0.3525,0.0284,CPU_PARALLEL,10.33,12.41,0.1754,0.2992,0.041,CPU_PARALLEL,4.28,7.3
+High (Dense Crowd),MOT20 / Multi-Sensor 3D,1024,0.2732,0.4425,0.0539,CPU_PARALLEL,5.07,8.21,0.3553,0.3602,0.0793,CPU_PARALLEL,4.48,4.54
+High (Dense Crowd),MOT20 / Multi-Sensor 3D,2048,0.5235,0.6274,0.1114,CPU_PARALLEL,4.7,5.63,0.6792,0.4819,0.1619,CPU_PARALLEL,4.2,2.98
+High (Dense Crowd),MOT20 / Multi-Sensor 3D,4096,0.9826,1.2032,0.2995,CPU_PARALLEL,3.28,4.02,1.2415,0.8936,0.3095,CPU_PARALLEL,4.01,2.89
+Stress (Massive Batch),MOT20-Full / Swarm 3D,8192,1.8959,2.5631,0.5425,CPU_PARALLEL,3.49,4.72,2.4123,1.5449,0.7482,CPU_PARALLEL,3.22,2.06
+Stress (Massive Batch),MOT20-Full / Swarm 3D,16384,3.6612,4.394,1.3772,CPU_PARALLEL,2.66,3.19,5.0253,2.793,1.6132,CPU_PARALLEL,3.12,1.73
+Stress (Massive Batch),MOT20-Full / Swarm 3D,32768,7.7671,9.1757,3.7039,CPU_PARALLEL,2.1,2.48,10.3753,5.1697,5.7844,CUDA_GPU,1.79,0.89

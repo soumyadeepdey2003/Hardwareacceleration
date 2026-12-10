@@ -42,9 +42,9 @@ int main() {
         {
             const kf::lkf::upgraded::Parameters p{0.05, 0.5};
             std::vector<kf::lkf::upgraded::Track> in_t(n), out_t(n);
-            std::vector<kf::LkfMeasurement> m(n);
+            std::vector<kf::lkf::upgraded::Measurement> m(n);
             for (std::size_t i = 0; i < n; ++i) {
-                in_t[i].state.x = {100.0 + i * 0.01, -40.0, 20.0, 2.0, -1.0, 0.2};
+                in_t[i].state.value = {100.0 + i * 0.01, -40.0, 20.0, 2.0, -1.0, 0.2};
                 in_t[i].covariance.A = {4.0, 0.0, 0.0, 0.0, 4.0, 0.0, 0.0, 0.0, 4.0};
                 in_t[i].covariance.D = {1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0};
                 m[i].position = {100.1 + i * 0.01, -40.05, 20.01};

@@ -13,6 +13,8 @@ if(LKF_EKF_ENABLE_CUDA)
     check_language(CUDA)
     if(CMAKE_CUDA_COMPILER)
         enable_language(CUDA)
+find_package(CUDAToolkit REQUIRED)
+include_directories(${CUDAToolkit_INCLUDE_DIRS})
         set(CMAKE_CUDA_STANDARD 17)
         set(CMAKE_CUDA_STANDARD_REQUIRED ON)
         set(LKF_EKF_HAS_CUDA TRUE)
@@ -60,7 +62,10 @@ if(LKF_EKF_HAS_CUDA)
     add_library(kf_core STATIC ${CORE_CPP_SOURCES} ${CORE_CU_SOURCES})
     set_target_properties(kf_core PROPERTIES CUDA_SEPARABLE_COMPILATION ON)
 else()
-    add_library(kf_core STATIC ${CORE_CPP_SOURCES})
+    list(FILTER CORE_CPP_SOURCES EXCLUDE REGEX "src/lkf/original/cpu/steps/[^/]+\\.cpp$")
+file(GLOB LKF_STEP_FILES "${CMAKE_CURRENT_SOURCE_DIR}/src/lkf/original/cpu/steps/step_*.cpp")
+list(APPEND CORE_CPP_SOURCES ${LKF_STEP_FILES})
+add_library(kf_core STATIC ${CORE_CPP_SOURCES})
 endif()
 
 target_include_directories(kf_core PUBLIC
@@ -68,7 +73,7 @@ target_include_directories(kf_core PUBLIC
 )
 
 if(OpenMP_CXX_FOUND)
-    target_link_libraries(kf_core PUBLIC OpenMP::OpenMP_CXX)
+    target_link_libraries(kf_core PUBLIC CUDA::cudart OpenMP::OpenMP_CXX)
 endif()
 
 # ------------------------------------------------------------------------------
@@ -149,7 +154,7 @@ set(BENCHMARK_TARGETS
 
 if(LKF_EKF_HAS_CUDA)
     list(APPEND BENCHMARK_TARGETS
-        "gpu_calibration:benchmarks/calibration/gpu_calibration.cpp"
+        
     )
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/calibration/gpu_calibration.cu")
         add_executable(gpu_calibration benchmarks/calibration/gpu_calibration.cu)
@@ -196,3 +201,24 @@ foreach(entry ${TEST_TARGETS})
         add_test(NAME ${tgt} COMMAND ${tgt} WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
     endif()
 endforeach()
+
+file(GLOB ADAPTIVE_SRCS CONFIGURE_DEPENDS "src/adaptive/*.cpp")
+add_executable(scale_10_crore_benchmark benchmarks/scale_10_crore_benchmark.cu ${ADAPTIVE_SRCS})
+target_link_libraries(scale_10_crore_benchmark PRIVATE kf_core OpenMP::OpenMP_CXX)
+
+if(NOT TARGET kitti_realtime_lkf_eval)
+    file(GLOB ADAPTIVE_EVAL_SRCS CONFIGURE_DEPENDS "src/adaptive/*.cpp")
+    add_executable(kitti_realtime_lkf_eval benchmarks/kitti_realtime_lkf_eval.cpp ${ADAPTIVE_EVAL_SRCS})
+    target_include_directories(kitti_realtime_lkf_eval PRIVATE include detection/include)
+    target_link_libraries(kitti_realtime_lkf_eval PRIVATE
+        "${CMAKE_BINARY_DIR}/CMakeFiles/scale_10_crore_benchmark.dir/cmake_device_link.o"
+        kf_detection kf_core OpenMP::OpenMP_CXX CUDA::cudart)
+endif()
+
+if(NOT TARGET kitti_multiscale_and_live_tracker)
+    add_executable(kitti_multiscale_and_live_tracker benchmarks/kitti_multiscale_and_live_tracker.cpp)
+    target_include_directories(kitti_multiscale_and_live_tracker PRIVATE include detection/include)
+    target_link_libraries(kitti_multiscale_and_live_tracker PRIVATE
+        "${CMAKE_BINARY_DIR}/CMakeFiles/scale_10_crore_benchmark.dir/cmake_device_link.o"
+        kf_detection kf_core OpenMP::OpenMP_CXX CUDA::cudart)
+endif()

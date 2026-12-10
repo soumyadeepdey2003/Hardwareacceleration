@@ -68,9 +68,10 @@ int main(int argc, char** argv) {
     const std::vector<std::size_t> batch_sizes = {100, 1000, 10000, 50000};
 
     for (std::size_t N : batch_sizes) {
-        std::vector<kf::LkfState> lkf_s(N);
-        std::vector<kf::LkfCovariance> lkf_c(N);
-        std::vector<kf::LkfMeasurement> lkf_m(N);
+        std::vector<kf::common::LkfState> lkf_s(N);
+        std::vector<kf::common::LkfCovariance> lkf_c(N);
+        std::vector<kf::common::LkfMeasurement> lkf_m(N);
+        std::vector<kf::lkf::upgraded::Measurement> lkf_um(N);
         std::vector<kf::lkf::upgraded::Track> lkf_t(N);
 
         std::vector<kf::common::EkfTrack> ekf_t(N);
@@ -78,16 +79,23 @@ int main(int argc, char** argv) {
 
         for (std::size_t i = 0; i < N; ++i) {
             const double f = static_cast<double>(i % 500 + 1);
-            lkf_s[i].x = {100.0 + f, -50.0 + 0.5 * f, 40.0 + 0.2 * f, 12.0, -4.5, 1.5};
+            lkf_s[i].value = {100.0 + f, -50.0 + 0.5 * f, 40.0 + 0.2 * f, 12.0, -4.5, 1.5};
             lkf_c[i].A = {4.0, 0.2, 0.1, 0.2, 5.0, 0.15, 0.1, 0.15, 3.5};
             lkf_c[i].C = {0.5, 0.05, 0.0, 0.04, 0.6, 0.02, 0.0, 0.01, 0.4};
             lkf_c[i].D = {1.5, 0.1, 0.0, 0.1, 1.8, 0.05, 0.0, 0.05, 1.2};
-            lkf_m[i].position = {lkf_s[i].x[0] + 1.5, lkf_s[i].x[1] - 0.6, lkf_s[i].x[2] + 0.3};
+            lkf_m[i].position = {lkf_s[i].value[0] + 1.5, lkf_s[i].value[1] - 0.6, lkf_s[i].value[2] + 0.3};
             lkf_m[i].R = {1.2, 0.08, 0.02, 0.08, 1.4, 0.04, 0.02, 0.04, 1.1};
-            lkf_t[i] = {lkf_s[i], lkf_c[i]};
+            lkf_um[i].position = lkf_m[i].position;
+            lkf_um[i].R = lkf_m[i].R;
+            lkf_t[i].state.value = lkf_s[i].value;
+            lkf_t[i].covariance.A = lkf_c[i].A;
+            lkf_t[i].covariance.C = lkf_c[i].C;
+            lkf_t[i].covariance.D = lkf_c[i].D;
 
             ekf_t[i].state.value = {120.0 + f, 80.0 - 0.5 * f, 45.0 + 0.3 * f, 10.0, -3.0, 1.2};
-            ekf_t[i].covariance = {lkf_c[i].A, lkf_c[i].C, lkf_c[i].D};
+            ekf_t[i].covariance.A = lkf_c[i].A;
+            ekf_t[i].covariance.C = lkf_c[i].C;
+            ekf_t[i].covariance.D = lkf_c[i].D;
             const double px = ekf_t[i].state.value[0] + 1.0, py = ekf_t[i].state.value[1] - 0.3, pz = ekf_t[i].state.value[2] + 0.12;
             const double rxy = std::hypot(px, py), rng = std::hypot(rxy, pz);
             ekf_m[i].value = {rng + 0.3, std::atan2(py, px), std::atan2(pz, rxy)};
@@ -97,8 +105,8 @@ int main(int argc, char** argv) {
 
         // 1. Original LKF CPU Sequential
         {
-            std::vector<kf::LkfState> out_s(N);
-            std::vector<kf::LkfCovariance> out_c(N);
+            std::vector<kf::common::LkfState> out_s(N);
+            std::vector<kf::common::LkfCovariance> out_c(N);
             const double ms = measure_ms([&]() {
                 for (std::size_t i = 0; i < N; ++i)
                     kf::lkf::original::original_lkf_step(lkf_s[i], lkf_c[i], lkf_m[i], dt, q_var, out_s[i], out_c[i]);
@@ -113,13 +121,13 @@ int main(int argc, char** argv) {
             const double ms_seq = measure_ms([&]() {
                 work = lkf_t;
                 for (std::size_t i = 0; i < N; ++i)
-                    kf::lkf::upgraded::upgraded_sequential_step(work[i], lkf_m[i], p);
+                    kf::lkf::upgraded::upgraded_sequential_step(work[i], lkf_um[i], p);
             });
             write_row(csv, "Upgraded_LKF", "CPU_Sequential", N, ms_seq, 0.0);
 
             std::vector<kf::lkf::upgraded::Track> out_par(N);
             const double ms_par = measure_ms([&]() {
-                kf::lkf::upgraded::upgraded_parallel_step(lkf_t.data(), lkf_m.data(), N, p, out_par.data());
+                kf::lkf::upgraded::upgraded_parallel_step(lkf_t.data(), lkf_um.data(), N, p, out_par.data());
             });
             write_row(csv, "Upgraded_LKF", "CPU_OpenMP", N, ms_par, 0.0);
 
@@ -128,7 +136,7 @@ int main(int argc, char** argv) {
                 std::vector<kf::lkf::upgraded::Track> out_gpu;
                 double k_ms = 0.0;
                 const double ms_gpu = measure_ms([&]() {
-                    kf::lkf::upgraded::upgraded_batch_cuda(lkf_t, lkf_m, p, out_gpu, &k_ms);
+                    kf::lkf::upgraded::upgraded_batch_cuda(lkf_t, lkf_um, p, out_gpu, &k_ms);
                 });
                 write_row(csv, "Upgraded_LKF", "CUDA_GPU", N, ms_gpu, k_ms);
             }

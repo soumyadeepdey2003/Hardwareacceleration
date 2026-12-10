@@ -10,6 +10,9 @@ namespace lkf {
 
 // Conventional LKF, executed sequentially.
 // Uses the standard matrix-form Kalman filter equations.
+struct Track { State state{}; Covariance covariance{}; };
+using Parameters = FilterParameters;
+
 bool original_sequential_step(
     Track& track,
     const Measurement& measurement,

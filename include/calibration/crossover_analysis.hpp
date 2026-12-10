@@ -15,6 +15,7 @@ struct BatchTimingPoint {
 };
 
 struct CrossoverSummary {
+    std::string recommendation = "adaptive";
     std::string filter_label;
     std::size_t cpu_parallel_crossover_batch = 0;
     std::size_t gpu_kernel_crossover_batch = 0;

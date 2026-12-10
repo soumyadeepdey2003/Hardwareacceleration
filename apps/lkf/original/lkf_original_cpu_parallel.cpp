@@ -16,15 +16,15 @@ int main(int argc, char** argv) {
     const double accel_std = 0.5;
     const double accel_var = accel_std * accel_std;
 
-    std::vector<kf::LkfState> in_states(batch_size);
-    std::vector<kf::LkfCovariance> in_covs(batch_size);
-    std::vector<kf::LkfMeasurement> meas(batch_size);
-    std::vector<kf::LkfState> out_states(batch_size);
-    std::vector<kf::LkfCovariance> out_covs(batch_size);
+    std::vector<kf::common::LkfState> in_states(batch_size);
+    std::vector<kf::common::LkfCovariance> in_covs(batch_size);
+    std::vector<kf::common::LkfMeasurement> meas(batch_size);
+    std::vector<kf::common::LkfState> out_states(batch_size);
+    std::vector<kf::common::LkfCovariance> out_covs(batch_size);
 
     for (std::size_t i = 0; i < batch_size; ++i) {
         const double offset = static_cast<double>(i) * 0.05;
-        in_states[i].x = {100.0 + offset, -40.0 + offset, 20.0 + offset, 2.5, -1.0, 0.25};
+        in_states[i].value = {100.0 + offset, -40.0 + offset, 20.0 + offset, 2.5, -1.0, 0.25};
         in_covs[i].A = {4.0, 0.0, 0.0, 0.0, 4.0, 0.0, 0.0, 0.0, 4.0};
         in_covs[i].D = {1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0};
         meas[i].position = {100.12 + offset, -40.05 + offset, 20.01 + offset};
@@ -53,6 +53,6 @@ int main(int argc, char** argv) {
 
     std::cout << "[LKF Original CPU Parallel] tracks=" << batch_size
               << " elapsed_ms=" << elapsed_ms
-              << " track0_x=" << out_states[0].x[0] << '\n';
+              << " track0_x=" << out_states[0].value[0] << '\n';
     return 0;
 }

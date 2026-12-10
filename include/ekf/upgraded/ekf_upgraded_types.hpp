@@ -3,6 +3,8 @@
 #include "ekf/ekf_types.hpp"
 
 namespace kf::ekf::upgraded {
+using EkfTrack = kf::common::EkfTrack;
+using EkfMeasurement = kf::common::EkfMeasurement;
 
 using State = kf::common::EkfState;
 using Covariance = kf::common::EkfCovariance;

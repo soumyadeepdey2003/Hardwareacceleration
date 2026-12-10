@@ -1,0 +1,33 @@
+{
+  "device": {
+    "cpu_hardware_threads": 12,
+    "openmp_max_threads": 12,
+    "cuda_available": true,
+    "gpu_name": "NVIDIA GeForce RTX 2060",
+    "gpu_sm_count": 30
+  },
+  "lkf_original_crossover": {
+    "cpu_parallel_crossover_batch": 64,
+    "gpu_kernel_crossover_batch": 512,
+    "gpu_end_to_end_crossover_batch": 0,
+    "recommendation": "adaptive"
+  },
+  "lkf_upgraded_crossover": {
+    "cpu_parallel_crossover_batch": 64,
+    "gpu_kernel_crossover_batch": 2048,
+    "gpu_end_to_end_crossover_batch": 0,
+    "recommendation": "adaptive"
+  },
+  "ekf_original_crossover": {
+    "cpu_parallel_crossover_batch": 32,
+    "gpu_kernel_crossover_batch": 1024,
+    "gpu_end_to_end_crossover_batch": 32768,
+    "recommendation": "adaptive"
+  },
+  "ekf_upgraded_crossover": {
+    "cpu_parallel_crossover_batch": 32,
+    "gpu_kernel_crossover_batch": 256,
+    "gpu_end_to_end_crossover_batch": 32768,
+    "recommendation": "adaptive"
+  }
+}
