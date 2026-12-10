@@ -1,1128 +1,0 @@
-]133;C\]666;vte.shell.preexec!\
-]133;C\]666;vte.shell.preexec!\PROJECT: /home/cvlab/Desktop/Hardwareacceleration
-]133;C\]666;vte.shell.preexec!\DATE: Mon Dec  7 12:55:06 PM IST 2026
-]133;C\]666;vte.shell.preexec!\
-]133;C\]666;vte.shell.preexec!\========== GIT INFORMATION ==========
-]133;C\]666;vte.shell.preexec!\origin	https://github.com/soumyadeepdey2003/Hardwareacceleration.git (fetch)
-origin	https://github.com/soumyadeepdey2003/Hardwareacceleration.git (push)
-]133;C\]666;vte.shell.preexec!\main
-]133;C\]666;vte.shell.preexec!\?? datasets/
-?? results/university_preflight_20261207_125506.txt
-]133;C\]666;vte.shell.preexec!\
-]133;C\]666;vte.shell.preexec!\========== HARDWARE INFORMATION ==========
-]133;C\]666;vte.shell.preexec!\Architecture:                            x86_64
-CPU op-mode(s):                          32-bit, 64-bit
-Address sizes:                           39 bits physical, 48 bits virtual
-Byte Order:                              Little Endian
-CPU(s):                                  12
-On-line CPU(s) list:                     0-11
-Vendor ID:                               GenuineIntel
-Model name:                              Intel(R) Core(TM) i7-8700 CPU @ 3.20GHz
-CPU family:                              6
-Model:                                   158
-Thread(s) per core:                      2
-Core(s) per socket:                      6
-Socket(s):                               1
-Stepping:                                10
-CPU(s) scaling MHz:                      81%
-CPU max MHz:                             4600.0000
-CPU min MHz:                             800.0000
-BogoMIPS:                                6399.96
-Flags:                                   fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush dts acpi mmx fxsr sse sse2 ss ht tm pbe syscall nx pdpe1gb rdtscp lm constant_tsc art arch_perfmon pebs bts rep_good nopl xtopology nonstop_tsc cpuid aperfmperf pni pclmulqdq dtes64 monitor ds_cpl vmx smx est tm2 ssse3 sdbg fma cx16 xtpr pdcm pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand lahf_lm abm 3dnowprefetch cpuid_fault epb pti ssbd ibrs ibpb stibp tpr_shadow flexpriority ept vpid ept_ad fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid mpx rdseed adx smap clflushopt intel_pt xsaveopt xsavec xgetbv1 xsaves dtherm ida arat pln pts hwp hwp_notify hwp_act_window hwp_epp vnmi md_clear flush_l1d arch_capabilities
-Virtualization:                          VT-x
-L1d cache:                               192 KiB (6 instances)
-L1i cache:                               192 KiB (6 instances)
-L2 cache:                                1.5 MiB (6 instances)
-L3 cache:                                12 MiB (1 instance)
-NUMA node(s):                            1
-]133;C\]666;vte.shell.preexec!\
-]133;C\]666;vte.shell.preexec!\               total        used        free      shared  buff/cache   available
-Mem:            30Gi       3.9Gi       241Mi        27Mi        26Gi        26Gi
-Swap:          8.0Gi       770Mi       7.2Gi
-]133;C\]666;vte.shell.preexec!\
-]133;C\]666;vte.shell.preexec!\Filesystem      Size  Used Avail Use% Mounted on
-/dev/sdb2       468G  325G  119G  74% /
-]133;C\]666;vte.shell.preexec!\
-]133;C\]666;vte.shell.preexec!\========== GPU INFORMATION ==========
-]133;C\]666;vte.shell.preexec!\Mon Dec  7 12:55:24 2026       
-+-----------------------------------------------------------------------------------------+
-| NVIDIA-SMI 595.99.02              Driver Version: 595.99.02      CUDA Version: 13.2     |
-+-----------------------------------------+------------------------+----------------------+
-| GPU  Name                 Persistence-M | Bus-Id          Disp.A | Volatile Uncorr. ECC |
-| Fan  Temp   Perf          Pwr:Usage/Cap |           Memory-Usage | GPU-Util  Compute M. |
-|                                         |                        |               MIG M. |
-|=========================================+========================+======================|
-|   0  NVIDIA GeForce RTX 2060        Off |   00000000:01:00.0  On |                  N/A |
-| 41%   34C    P8             10W /  170W |     404MiB /   6144MiB |      0%      Default |
-|                                         |                        |                  N/A |
-+-----------------------------------------+------------------------+----------------------+
-
-+-----------------------------------------------------------------------------------------+
-| Processes:                                                                              |
-|  GPU   GI   CI              PID   Type   Process name                        GPU Memory |
-|        ID   ID                                                               Usage      |
-|=========================================================================================|
-|    0   N/A  N/A            4835      G   /usr/bin/gnome-shell                    131MiB |
-|    0   N/A  N/A            5990      G   .../9263/usr/lib/firefox/firefox        147MiB |
-|    0   N/A  N/A            9147      G   /usr/bin/Xwayland                         2MiB |
-|    0   N/A  N/A            9318    C+G   ptyxis                                   86MiB |
-|    0   N/A  N/A           11347    C+G   /usr/bin/nautilus                        22MiB |
-+-----------------------------------------------------------------------------------------+
-]133;C\]666;vte.shell.preexec!\
-]133;C\]666;vte.shell.preexec!\========== DEVELOPMENT TOOLS ==========
-]133;C\]666;vte.shell.preexec!\
-[gcc]
-gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0
-Copyright (C) 2025 Free Software Foundation, Inc.
-This is free software; see the source for copying conditions.  There is NO
-
-[g++]
-g++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0
-Copyright (C) 2025 Free Software Foundation, Inc.
-This is free software; see the source for copying conditions.  There is NO
-
-[cmake]
-cmake version 4.2.3
-
-CMake suite maintained and supported by Kitware (kitware.com/cmake).
-
-[ninja]
-1.13.2
-
-[make]
-GNU Make 4.4.1
-Built for x86_64-pc-linux-gnu
-Copyright (C) 1988-2023 Free Software Foundation, Inc.
-
-[nvcc] NOT FOUND
-
-[python3]
-Python 3.14.4
-
-[git]
-git version 2.53.0
-
-[pkg-config]
-2.5.1
-]133;C\]666;vte.shell.preexec!\
-]133;C\]666;vte.shell.preexec!\========== PROJECT FILE TREE ==========
-]133;C\]666;vte.shell.preexec!\./apps/adaptive/ekf_adaptive.cpp
-./apps/adaptive/lkf_adaptive.cpp
-./apps/common/operation_dag_demo.cpp
-./apps/ekf/original/ekf_original_cpu_parallel.cpp
-./apps/ekf/original/ekf_original_cpu_sequential.cpp
-./apps/ekf/original/ekf_original_gpu.cu
-./apps/ekf/upgraded/ekf_upgraded_cpu_parallel.cpp
-./apps/ekf/upgraded/ekf_upgraded_cpu_sequential.cpp
-./apps/ekf/upgraded/ekf_upgraded_gpu.cu
-./apps/lkf/original/lkf_original_cpu_parallel.cpp
-./apps/lkf/original/lkf_original_cpu_sequential.cpp
-./apps/lkf/original/lkf_original_gpu.cu
-./apps/lkf/upgraded/lkf_upgraded_cpu_parallel.cpp
-./apps/lkf/upgraded/lkf_upgraded_cpu_sequential.cpp
-./apps/lkf/upgraded/lkf_upgraded_gpu.cu
-./benchmarks/adaptive/adaptive_benchmark.cpp
-./benchmarks/calibration/calibration_main.cpp
-./benchmarks/calibration/cpu_calibration.cpp
-./benchmarks/calibration/crossover_measurement.cpp
-./benchmarks/calibration/gpu_calibration.cu
-./benchmarks/calibration/transfer_measurement.cu
-./benchmarks/common/operation_dag_benchmark.cpp
-./benchmarks/common/ready_queue_scheduler_benchmark.cpp
-./benchmarks/ekf/ekf_benchmark.cpp
-./benchmarks/ekf/original_ekf_gpu_schema.csv
-./benchmarks/lkf/lkf_benchmark.cpp
-./benchmarks/lkf/original_lkf_benchmark.cpp
-./benchmarks/lkf/original_lkf_cpu_batch_benchmark.cpp
-./benchmarks/lkf/original_lkf_gpu_batch_benchmark.cpp
-./benchmarks/lkf/original_lkf_scheduler_comparison.cpp
-./benchmarks/results/processed/.gitkeep
-./benchmarks/results/raw/.gitkeep
-./cmake/BuildTargets.cmake
-./cmake/CompilerOptions.cmake
-./cmake/Dependencies.cmake
-./cmake/EnableCUDA.cmake
-./cmake/EnableOpenMP.cmake
-./CMakeLists.txt
-./CMakeLists.txt.bak_20261207_032950
-./CMakeLists.txt.repair_20261207_035419.bak
-./CMakeLists.txt.repair_20261207_035821.bak
-./config/benchmark_config.json
-./config/dataset_config.json
-./config/device_config.json
-./config/original_lkf_cpu_benchmark.env
-./core/reference_lkf/CMakeLists.txt
-./core/reference_lkf/include/lkf/filter.hpp
-./core/reference_lkf/include/lkf/matrix.hpp
-./core/reference_lkf/include/lkf/predict.hpp
-./core/reference_lkf/include/lkf/types.hpp
-./core/reference_lkf/include/lkf/update.hpp
-./core/reference_lkf/src/filter.cpp
-./core/reference_lkf/src/matrix.cpp
-./core/reference_lkf/src/predict.cpp
-./core/reference_lkf/src/update.cpp
-./core/reference_lkf/tests/test_lkf.cpp
-./core/scalar_lkf/CMakeLists.txt
-./core/scalar_lkf/include/scalar_lkf/detail.hpp
-./core/scalar_lkf/include/scalar_lkf/scalar.hpp
-./core/scalar_lkf/src/detail.cpp
-./core/scalar_lkf/src/filter.cpp
-./core/scalar_lkf/src/predict.cpp
-./core/scalar_lkf/src/update.cpp
-./core/scalar_lkf/tests/test_scalar_lkf.cpp
-./core/scalar_lkf/validation/CMakeLists.txt
-./core/scalar_lkf/validation/CMakeLists.txt.bak_20261207_032950
-./core/scalar_lkf/validation/CMakeLists.txt.bak_20261207_033025
-./core/scalar_lkf/validation/CMakeLists.txt.repair_20261207_035102
-./core/scalar_lkf/validation/CMakeLists.txt.repair_20261207_035821.bak
-./core/scalar_lkf/validation/main.cpp
-./core/scalar_lkf/validation/main.cpp.bak_20261207_033025
-./core/scalar_lkf/validation/main.cpp.repair_20261207_035102
-./core/scalar_lkf/validation/main.cpp.repair_20261207_035419.bak
-./core/scalar_lkf/validation/main.cpp.repair_20261207_035821.bak
-./core/scalar_lkf/validation/test_covariance_finite.cpp
-./core/scalar_lkf/validation/test_covariance_prediction.cpp
-./core/scalar_lkf/validation/test_covariance_prediction.cpp.bak_20261207_032950
-./core/scalar_lkf/validation/test_covariance_symmetry.cpp
-./core/scalar_lkf/validation/test_failure_preserves_output.cpp
-./core/scalar_lkf/validation/test_finite_output.cpp
-./core/scalar_lkf/validation/test_invalid_acceleration_variance.cpp
-./core/scalar_lkf/validation/test_invalid_dt.cpp
-./core/scalar_lkf/validation/test_invalid_measurement_variance.cpp
-./core/scalar_lkf/validation/test_measurement_correction.cpp
-./core/scalar_lkf/validation/test_measurement_validity.cpp
-./core/scalar_lkf/validation/test_negative_dt.cpp
-./core/scalar_lkf/validation/test_nonfinite_covariance.cpp
-./core/scalar_lkf/validation/test_nonfinite_state.cpp
-./core/scalar_lkf/validation/test_prediction.cpp
-./core/scalar_lkf/validation/test_prediction.cpp.bak_20261207_032950
-./core/scalar_lkf/validation/test_prediction_determinism.cpp
-./core/scalar_lkf/validation/test_prediction_only.cpp
-./core/scalar_lkf/validation/test_randomized_equivalence.cpp
-./core/scalar_lkf/validation/test_singular_innovation.cpp
-./core/scalar_lkf/validation/test_state_transition.cpp
-./core/scalar_lkf/validation/test_support.hpp
-./core/scalar_lkf/validation/test_zero_dt.cpp
-./core/scalar_lkf/validation/test_zero_velocity.cpp
-./datasets/KITTI_Tracking/archives/data_tracking_image_2.zip
-./datasets/UA_DETRAC/archives/DETRAC-test-data.zip
-./datasets/UA_DETRAC/archives/DETRAC-Train-Annotations-MAT.zip
-./datasets/UA_DETRAC/archives/DETRAC-Train-Annotations-XML.zip
-./datasets/UA_DETRAC/archives/DETRAC-train-data.zip
-./detection/apps/detection_main.cpp
-./detection/include/detector.hpp
-./detection/include/measurement_converter.hpp
-./detection/include/measurement_exporter.hpp
-./detection/include/video_reader.hpp
-./detection/src/detector.cpp
-./detection/src/measurement_converter.cpp
-./detection/src/measurement_exporter.cpp
-./detection/src/video_reader.cpp
-./docs/experiments/ekf_gpu_status.md
-./docs/experiments/original_ekf_gpu.md
-./external/.gitkeep
-./.gitignore
-./include/adaptive/adaptive_executor.hpp
-./include/adaptive/adaptive_types.hpp
-./include/adaptive/calibration_database.hpp
-./include/adaptive/cost_model.hpp
-./include/adaptive/device_selector.hpp
-./include/adaptive/performance_history.hpp
-./include/adaptive/switching_policy.hpp
-./include/adaptive/workload_model.hpp
-./include/adaptive/workload_signature.hpp
-./include/calibration/calibration_runner.hpp
-./include/calibration/crossover_analysis.hpp
-./include/calibration/device_profile.hpp
-./include/common/constants.hpp
-./include/common/error_handling.hpp
-./include/common/lkf_types.hpp
-./include/common/math_utils.hpp
-./include/common/matrix.hpp
-./include/common/numerical_utils.hpp
-./include/common/operation_dag.hpp
-./include/common/ready_queue_scheduler.hpp
-./include/common/timing.hpp
-./include/common/types.hpp
-./include/ekf/ekf_types.hpp
-./include/ekf/original/ekf_original_gpu.hpp
-./include/ekf/original/ekf_original.hpp
-./include/ekf/original/steps/step_01_state_prediction.hpp
-./include/ekf/original/steps/step_02_covariance_prediction.hpp
-./include/ekf/original/steps/step_03_nonlinear_measurement_prediction.hpp
-./include/ekf/original/steps/step_04_measurement_jacobian.hpp
-./include/ekf/original/steps/step_05_innovation_calculation.hpp
-./include/ekf/original/steps/step_06_innovation_covariance.hpp
-./include/ekf/original/steps/step_07_kalman_gain.hpp
-./include/ekf/original/steps/step_08_state_correction.hpp
-./include/ekf/original/steps/step_09_joseph_covariance_correction.hpp
-./include/ekf/original/steps/step_10_new_track_initialization.hpp
-./include/ekf/upgraded/detail/ekf_3x3_solve.hpp
-./include/ekf/upgraded/detail/ekf_angle_normalization.hpp
-./include/ekf/upgraded/detail/ekf_atomic_tasks.hpp
-./include/ekf/upgraded/detail/ekf_covariance_blocks.hpp
-./include/ekf/upgraded/detail/ekf_detail.hpp
-./include/ekf/upgraded/detail/ekf_gain.hpp
-./include/ekf/upgraded/detail/ekf_geometry.hpp
-./include/ekf/upgraded/detail/ekf_innovation.hpp
-./include/ekf/upgraded/detail/ekf_jacobian.hpp
-./include/ekf/upgraded/detail/ekf_joseph_update.hpp
-./include/ekf/upgraded/detail/ekf_matrix3_ops.hpp
-./include/ekf/upgraded/detail/ekf_prediction.hpp
-./include/ekf/upgraded/detail/ekf_scalar_ops.hpp
-./include/ekf/upgraded/detail/ekf_state_update.hpp
-./include/ekf/upgraded/detail/ekf_track_initialization.hpp
-./include/ekf/upgraded/ekf_upgraded.hpp
-./include/ekf/upgraded/ekf_upgraded_solver.hpp
-./include/ekf/upgraded/ekf_upgraded_steps.hpp
-./include/ekf/upgraded/ekf_upgraded_types.hpp
-./include/ekf/upgraded/ekf_upgraded_workspace.hpp
-./include/ekf/upgraded/steps/step_01_state_prediction.hpp
-./include/ekf/upgraded/steps/step_02_covariance_prediction.hpp
-./include/ekf/upgraded/steps/step_03_nonlinear_measurement_prediction.hpp
-./include/ekf/upgraded/steps/step_04_measurement_jacobian.hpp
-./include/ekf/upgraded/steps/step_05_innovation_calculation.hpp
-./include/ekf/upgraded/steps/step_06_innovation_covariance.hpp
-./include/ekf/upgraded/steps/step_07_kalman_gain.hpp
-./include/ekf/upgraded/steps/step_08_state_correction.hpp
-./include/ekf/upgraded/steps/step_09_joseph_covariance_correction.hpp
-./include/ekf/upgraded/steps/step_10_new_track_initialization.hpp
-./include/lkf/lkf_batch_cpu.hpp
-./include/lkf/lkf_original_cpu.hpp
-./include/lkf/lkf_original_cpu_parallel.hpp
-./include/lkf/lkf_original_gpu.hpp
-./include/lkf/lkf_original.hpp
-./include/lkf/lkf_types.hpp
-./include/lkf/original/gpu/lkf_original_gpu_stages.cuh
-./include/lkf/original/lkf_original.hpp
-./include/lkf/original/steps/step_01_state_prediction.hpp
-./include/lkf/original/steps/step_02_covariance_prediction.hpp
-./include/lkf/original/steps/step_03_innovation_calculation.hpp
-./include/lkf/original/steps/step_04_innovation_covariance.hpp
-./include/lkf/original/steps/step_05_kalman_gain.hpp
-./include/lkf/original/steps/step_06_state_correction.hpp
-./include/lkf/original/steps/step_07_joseph_covariance_correction.hpp
-./include/lkf/upgraded/detail/matrix3.hpp
-./include/lkf/upgraded/lkf_upgraded.hpp
-./include/lkf/upgraded/lkf_upgraded_types.hpp
-./include/lkf/upgraded/steps/step_01_state_prediction.hpp
-./include/lkf/upgraded/steps/step_02_covariance_prediction.hpp
-./include/lkf/upgraded/steps/step_03_innovation_calculation.hpp
-./include/lkf/upgraded/steps/step_04_innovation_covariance.hpp
-./include/lkf/upgraded/steps/step_05_kalman_gain.hpp
-./include/lkf/upgraded/steps/step_06_state_correction.hpp
-./include/lkf/upgraded/steps/step_07_joseph_covariance_correction.hpp
-./results/environment/environment_20261203_004700.json
-./results/university_preflight_20261207_125506.txt
-./scripts/analysis/analyze_benchmarks.py
-./scripts/analysis/analyze_original_lkf_scheduler_sweep.ps1
-./scripts/analysis/plot_results.py
-./scripts/benchmark/analyze_cpu_results.py
-./scripts/benchmark/check_cpu_results.py
-./scripts/benchmark/collect_hardware_info.sh
-./scripts/benchmark/compare_original_lkf_cpu.py
-./scripts/benchmark/convert_original_lkf_results.py
-./scripts/benchmark/run_original_lkf_cpu.sh
-./scripts/benchmark/validate_original_lkf_csv.py
-./scripts/build/build_all.ps1
-./scripts/build/build_cpu.ps1
-./scripts/build/build_cuda.ps1
-./scripts/datasets/prepare_kitti.ps1
-./scripts/datasets/prepare_mot17.ps1
-./scripts/datasets/prepare_mot20.ps1
-./scripts/diagnostics/audit_lkf_scheduler_integration.ps1
-./scripts/diagnostics/audit_ready_queue_benchmark.ps1
-./scripts/diagnostics/capture_environment.ps1
-./scripts/diagnostics/inventory_repository.ps1
-./scripts/run/build_original_ekf_gpu.ps1
-./scripts/run/collect_system_information.sh
-./scripts/run/original_lkf_benchmark_preflight.ps1
-./scripts/run/run_batch5_api_audit.ps1
-./scripts/run/run_calibration.ps1
-./scripts/run/run_ekf.ps1
-./scripts/run/run_lkf_original_cpu_parallel_smoke.ps1
-./scripts/run/run_lkf_original_cpu_smoke.ps1
-./scripts/run/run_lkf.ps1
-./scripts/run/run_operation_dag_benchmark.ps1
-./scripts/run/run_original_lkf_benchmark.ps1
-./scripts/run/run_original_lkf_benchmark.sh
-./scripts/run/run_original_lkf_cpu_batch.ps1
-./scripts/run/run_original_lkf_full_validation.ps1
-./scripts/run/run_original_lkf_gpu_batch.ps1
-./scripts/run/run_original_lkf_scheduler_sweep.ps1
-./scripts/run/run_original_lkf_three_way.ps1
-./scripts/run/run_original_lkf_validation.ps1
-./scripts/run/run_original_lkf_validation.ps1.pre_batch_20261203_003251
-./scripts/run/run_original_lkf_validation.ps1.pre_batch_20261203_003308
-./scripts/run/run_original_lkf_validation.sh
-./scripts/run/run_ready_queue_batch4.ps1
-./scripts/run/run_ready_queue_scheduler.ps1
-./scripts/run/test_original_ekf_gpu.ps1
-./src/adaptive/adaptive_executor.cpp
-./src/adaptive/calibration_database.cpp
-./src/adaptive/cost_model.cpp
-./src/adaptive/crossover_measurement.cpp
-./src/adaptive/device_selector.cpp
-./src/adaptive/performance_history.cpp
-./src/adaptive/switching_policy.cpp
-./src/adaptive/workload_model.cpp
-./src/adaptive/workload_signature.cpp
-./src/calibration/calibration_runner.cpp
-./src/calibration/crossover_analysis.cpp
-./src/calibration/device_profile.cpp
-./src/common/atomic_task.cpp
-./src/common/benchmark_validation.cpp
-./src/common/error_handling.cpp
-./src/common/math_utils.cpp
-./src/common/numerical_utils.cpp
-./src/common/operation_dag.cpp
-./src/common/ready_queue_scheduler.cpp
-./src/common/timing.cpp
-./src/ekf/original/cpu/ekf_original_cpu.cpp
-./src/ekf/original/cpu/ekf_original_cpu_parallel.cpp
-./src/ekf/original/cpu/ekf_original_cpu_sequential.cpp
-./src/ekf/original/cpu/steps/step_01_state_prediction.cpp
-./src/ekf/original/cpu/steps/step_02_covariance_prediction.cpp
-./src/ekf/original/cpu/steps/step_03_nonlinear_measurement_prediction.cpp
-./src/ekf/original/cpu/steps/step_04_measurement_jacobian.cpp
-./src/ekf/original/cpu/steps/step_05_innovation_calculation.cpp
-./src/ekf/original/cpu/steps/step_06_innovation_covariance.cpp
-./src/ekf/original/cpu/steps/step_07_kalman_gain.cpp
-./src/ekf/original/cpu/steps/step_08_state_correction.cpp
-./src/ekf/original/cpu/steps/step_09_joseph_covariance_correction.cpp
-./src/ekf/original/cpu/steps/step_10_new_track_initialization.cpp
-./src/ekf/original/gpu/ekf_original_gpu.cu
-./src/ekf/original/gpu/steps/step_01_state_prediction.cu
-./src/ekf/original/gpu/steps/step_02_covariance_prediction.cu
-./src/ekf/original/gpu/steps/step_03_nonlinear_measurement_prediction.cu
-./src/ekf/original/gpu/steps/step_04_measurement_jacobian.cu
-./src/ekf/original/gpu/steps/step_05_innovation_calculation.cu
-./src/ekf/original/gpu/steps/step_06_innovation_covariance.cu
-./src/ekf/original/gpu/steps/step_07_kalman_gain.cu
-./src/ekf/original/gpu/steps/step_08_state_correction.cu
-./src/ekf/original/gpu/steps/step_09_joseph_covariance_correction.cu
-./src/ekf/original/gpu/steps/step_10_new_track_initialization.cu
-./src/ekf/upgraded/cpu/ekf_upgraded_cpu.cpp
-./src/ekf/upgraded/cpu/ekf_upgraded_cpu_parallel.cpp
-./src/ekf/upgraded/cpu/ekf_upgraded_cpu_sequential.cpp
-./src/ekf/upgraded/cpu/steps/step_01_state_prediction.cpp
-./src/ekf/upgraded/cpu/steps/step_02_covariance_prediction.cpp
-./src/ekf/upgraded/cpu/steps/step_03_nonlinear_measurement_prediction.cpp
-./src/ekf/upgraded/cpu/steps/step_04_measurement_jacobian.cpp
-./src/ekf/upgraded/cpu/steps/step_05_innovation_calculation.cpp
-./src/ekf/upgraded/cpu/steps/step_06_innovation_covariance.cpp
-./src/ekf/upgraded/cpu/steps/step_07_kalman_gain.cpp
-./src/ekf/upgraded/cpu/steps/step_08_state_correction.cpp
-./src/ekf/upgraded/cpu/steps/step_09_joseph_covariance_correction.cpp
-./src/ekf/upgraded/cpu/steps/step_10_new_track_initialization.cpp
-./src/ekf/upgraded/gpu/ekf_upgraded_gpu.cu
-./src/ekf/upgraded/gpu/steps/step_01_state_prediction.cu
-./src/ekf/upgraded/gpu/steps/step_02_covariance_prediction.cu
-./src/ekf/upgraded/gpu/steps/step_03_nonlinear_measurement_prediction.cu
-./src/ekf/upgraded/gpu/steps/step_04_measurement_jacobian.cu
-./src/ekf/upgraded/gpu/steps/step_05_innovation_calculation.cu
-./src/ekf/upgraded/gpu/steps/step_06_innovation_covariance.cu
-./src/ekf/upgraded/gpu/steps/step_07_kalman_gain.cu
-./src/ekf/upgraded/gpu/steps/step_08_state_correction.cu
-./src/ekf/upgraded/gpu/steps/step_09_joseph_covariance_correction.cu
-./src/ekf/upgraded/gpu/steps/step_10_new_track_initialization.cu
-./src/lkf/original/cpu/lkf_original_batch_cpu.cpp
-./src/lkf/original/cpu/lkf_original_cpu.cpp
-./src/lkf/original/cpu/lkf_original_cpu_parallel.cpp
-./src/lkf/original/cpu/lkf_original_cpu_parallel.cpp.pre_dedup_20261203_003250
-./src/lkf/original/cpu/lkf_original_cpu_sequential.cpp
-./src/lkf/original/cpu/steps/covariance_prediction.cpp
-./src/lkf/original/cpu/steps/innovation_covariance.cpp
-./src/lkf/original/cpu/steps/innovation.cpp
-./src/lkf/original/cpu/steps/joseph_covariance_correction.cpp
-./src/lkf/original/cpu/steps/kalman_gain.cpp
-./src/lkf/original/cpu/steps/state_correction.cpp
-./src/lkf/original/cpu/steps/state_prediction.cpp
-./src/lkf/original/cpu/steps/step_01_state_prediction.cpp
-./src/lkf/original/cpu/steps/step_02_covariance_prediction.cpp
-./src/lkf/original/cpu/steps/step_03_innovation_calculation.cpp
-./src/lkf/original/cpu/steps/step_04_innovation_covariance.cpp
-./src/lkf/original/cpu/steps/step_05_kalman_gain.cpp
-./src/lkf/original/cpu/steps/step_06_state_correction.cpp
-./src/lkf/original/cpu/steps/step_07_joseph_covariance_correction.cpp
-./src/lkf/original/gpu/lkf_original_gpu.cu
-./src/lkf/original/gpu/steps/step_01_state_prediction.cu
-./src/lkf/original/gpu/steps/step_02_covariance_prediction.cu
-./src/lkf/original/gpu/steps/step_03_innovation_calculation.cu
-./src/lkf/original/gpu/steps/step_04_innovation_covariance.cu
-./src/lkf/original/gpu/steps/step_05_kalman_gain.cu
-./src/lkf/original/gpu/steps/step_06_state_correction.cu
-./src/lkf/original/gpu/steps/step_07_joseph_covariance_correction.cu
-./src/lkf/upgraded/cpu/lkf_upgraded_cpu.cpp
-./src/lkf/upgraded/cpu/lkf_upgraded_cpu_parallel.cpp
-./src/lkf/upgraded/cpu/lkf_upgraded_cpu_sequential.cpp
-./src/lkf/upgraded/cpu/steps/step_01_state_prediction.cpp
-./src/lkf/upgraded/cpu/steps/step_02_covariance_prediction.cpp
-./src/lkf/upgraded/cpu/steps/step_03_innovation_calculation.cpp
-./src/lkf/upgraded/cpu/steps/step_04_innovation_covariance.cpp
-./src/lkf/upgraded/cpu/steps/step_05_kalman_gain.cpp
-./src/lkf/upgraded/cpu/steps/step_06_state_correction.cpp
-./src/lkf/upgraded/cpu/steps/step_07_joseph_covariance_correction.cpp
-./src/lkf/upgraded/gpu/lkf_upgraded_gpu.cu
-./src/lkf/upgraded/gpu/steps/step_01_state_prediction.cu
-./src/lkf/upgraded/gpu/steps/step_02_covariance_prediction.cu
-./src/lkf/upgraded/gpu/steps/step_03_innovation_calculation.cu
-./src/lkf/upgraded/gpu/steps/step_04_innovation_covariance.cu
-./src/lkf/upgraded/gpu/steps/step_05_kalman_gain.cu
-./src/lkf/upgraded/gpu/steps/step_06_state_correction.cu
-./src/lkf/upgraded/gpu/steps/step_07_joseph_covariance_correction.cu
-./tests/ekf/original/ekf_gpu_comparison.hpp
-./tests/ekf/original/ekf_gpu_test_data.hpp
-./tests/ekf/original/README.md
-./tests/ekf/original/test_ekf_gpu_device.cu
-./tests/ekf/original/test_ekf_gpu_interface.cpp
-]133;C\]666;vte.shell.preexec!\
-]133;C\]666;vte.shell.preexec!\========== EMPTY IMPORTANT FILES ==========
-]133;C\]666;vte.shell.preexec!\apps/adaptive/ekf_adaptive.cpp
-apps/adaptive/lkf_adaptive.cpp
-apps/ekf/original/ekf_original_cpu_parallel.cpp
-apps/ekf/original/ekf_original_cpu_sequential.cpp
-apps/ekf/original/ekf_original_gpu.cu
-apps/ekf/upgraded/ekf_upgraded_cpu_parallel.cpp
-apps/ekf/upgraded/ekf_upgraded_cpu_sequential.cpp
-apps/ekf/upgraded/ekf_upgraded_gpu.cu
-apps/lkf/original/lkf_original_cpu_parallel.cpp
-apps/lkf/original/lkf_original_cpu_sequential.cpp
-apps/lkf/original/lkf_original_gpu.cu
-apps/lkf/upgraded/lkf_upgraded_cpu_parallel.cpp
-apps/lkf/upgraded/lkf_upgraded_cpu_sequential.cpp
-apps/lkf/upgraded/lkf_upgraded_gpu.cu
-benchmarks/adaptive/adaptive_benchmark.cpp
-benchmarks/calibration/calibration_main.cpp
-benchmarks/calibration/cpu_calibration.cpp
-benchmarks/calibration/crossover_measurement.cpp
-benchmarks/calibration/gpu_calibration.cu
-benchmarks/calibration/transfer_measurement.cu
-benchmarks/ekf/ekf_benchmark.cpp
-benchmarks/lkf/lkf_benchmark.cpp
-benchmarks/results/processed/.gitkeep
-benchmarks/results/raw/.gitkeep
-detection/apps/detection_main.cpp
-detection/include/detector.hpp
-detection/include/measurement_converter.hpp
-detection/include/measurement_exporter.hpp
-detection/include/video_reader.hpp
-detection/src/detector.cpp
-detection/src/measurement_converter.cpp
-detection/src/measurement_exporter.cpp
-detection/src/video_reader.cpp
-include/calibration/calibration_runner.hpp
-include/calibration/crossover_analysis.hpp
-include/calibration/device_profile.hpp
-scripts/build/build_all.ps1
-scripts/build/build_cpu.ps1
-scripts/build/build_cuda.ps1
-src/calibration/calibration_runner.cpp
-src/calibration/crossover_analysis.cpp
-src/calibration/device_profile.cpp
-src/common/error_handling.cpp
-src/common/math_utils.cpp
-src/common/numerical_utils.cpp
-src/common/timing.cpp
-src/ekf/original/gpu/steps/step_01_state_prediction.cu
-src/ekf/original/gpu/steps/step_02_covariance_prediction.cu
-src/ekf/original/gpu/steps/step_03_nonlinear_measurement_prediction.cu
-src/ekf/original/gpu/steps/step_04_measurement_jacobian.cu
-src/ekf/original/gpu/steps/step_05_innovation_calculation.cu
-src/ekf/original/gpu/steps/step_06_innovation_covariance.cu
-src/ekf/original/gpu/steps/step_07_kalman_gain.cu
-src/ekf/original/gpu/steps/step_08_state_correction.cu
-src/ekf/original/gpu/steps/step_09_joseph_covariance_correction.cu
-src/ekf/original/gpu/steps/step_10_new_track_initialization.cu
-src/ekf/upgraded/cpu/ekf_upgraded_cpu.cpp
-src/ekf/upgraded/cpu/steps/step_01_state_prediction.cpp
-src/ekf/upgraded/cpu/steps/step_02_covariance_prediction.cpp
-src/ekf/upgraded/cpu/steps/step_03_nonlinear_measurement_prediction.cpp
-src/ekf/upgraded/cpu/steps/step_04_measurement_jacobian.cpp
-src/ekf/upgraded/cpu/steps/step_05_innovation_calculation.cpp
-src/ekf/upgraded/cpu/steps/step_06_innovation_covariance.cpp
-src/ekf/upgraded/cpu/steps/step_07_kalman_gain.cpp
-src/ekf/upgraded/cpu/steps/step_08_state_correction.cpp
-src/ekf/upgraded/cpu/steps/step_09_joseph_covariance_correction.cpp
-src/ekf/upgraded/cpu/steps/step_10_new_track_initialization.cpp
-src/ekf/upgraded/gpu/steps/step_01_state_prediction.cu
-src/ekf/upgraded/gpu/steps/step_02_covariance_prediction.cu
-src/ekf/upgraded/gpu/steps/step_03_nonlinear_measurement_prediction.cu
-src/ekf/upgraded/gpu/steps/step_04_measurement_jacobian.cu
-src/ekf/upgraded/gpu/steps/step_05_innovation_calculation.cu
-src/ekf/upgraded/gpu/steps/step_06_innovation_covariance.cu
-src/ekf/upgraded/gpu/steps/step_07_kalman_gain.cu
-src/ekf/upgraded/gpu/steps/step_08_state_correction.cu
-src/ekf/upgraded/gpu/steps/step_09_joseph_covariance_correction.cu
-src/ekf/upgraded/gpu/steps/step_10_new_track_initialization.cu
-src/lkf/upgraded/cpu/lkf_upgraded_cpu_sequential.cpp
-src/lkf/upgraded/gpu/lkf_upgraded_gpu.cu
-src/lkf/upgraded/gpu/steps/step_01_state_prediction.cu
-src/lkf/upgraded/gpu/steps/step_02_covariance_prediction.cu
-src/lkf/upgraded/gpu/steps/step_03_innovation_calculation.cu
-src/lkf/upgraded/gpu/steps/step_04_innovation_covariance.cu
-src/lkf/upgraded/gpu/steps/step_05_kalman_gain.cu
-src/lkf/upgraded/gpu/steps/step_06_state_correction.cu
-src/lkf/upgraded/gpu/steps/step_07_joseph_covariance_correction.cu
-]133;C\]666;vte.shell.preexec!\
-]133;C\]666;vte.shell.preexec!\========== SOURCE STATISTICS ==========
-]133;C\]666;vte.shell.preexec!\284
-]133;C\]666;vte.shell.preexec!\
-]133;C\]666;vte.shell.preexec!\========== CMAKE FILES ==========
-]133;C\]666;vte.shell.preexec!\./CMakeLists.txt
-./core/reference_lkf/CMakeLists.txt
-./core/scalar_lkf/CMakeLists.txt
-./core/scalar_lkf/validation/CMakeLists.txt
-]133;C\]666;vte.shell.preexec!\
-]133;C\]666;vte.shell.preexec!\========== ROOT CMAKE ==========
-]133;C\]666;vte.shell.preexec!\cmake_minimum_required(VERSION 3.24)
-
-project(LKF_EKF
-    VERSION 1.0.0
-    DESCRIPTION "Lightweight Linear and Extended Kalman Filter Research Project"
-    LANGUAGES CXX
-)
-
-set(CMAKE_CXX_STANDARD 17)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_CXX_EXTENSIONS OFF)
-
-option(LKF_EKF_ENABLE_OPENMP "Enable OpenMP when available" ON)
-option(LKF_EKF_ENABLE_CUDA "Enable CUDA when available" ON)
-option(LKF_EKF_BUILD_APPS "Build application targets when sources are ready" OFF)
-option(LKF_EKF_BUILD_TESTS "Build reference and scalar LKF tests" ON)
-option(LKF_EKF_BUILD_BENCHMARKS "Build benchmarks" OFF)
-
-list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
-
-include(CompilerOptions)
-include(Dependencies)
-include(EnableOpenMP)
-include(EnableCUDA)
-include(BuildTargets)
-
-lkf_ekf_configure_compiler()
-lkf_ekf_find_dependencies()
-lkf_ekf_configure_openmp()
-lkf_ekf_configure_cuda()
-
-if(LKF_EKF_BUILD_TESTS)
-    add_subdirectory(core/scalar_lkf)
-    add_subdirectory(core/scalar_lkf/validation)
-endif()
-
-if(LKF_EKF_BUILD_APPS)
-    lkf_ekf_configure_targets()
-else()
-    message(STATUS "Application targets disabled until implementation sources are verified.")
-endif()
-
-message(STATUS "LKF-EKF CMake configuration completed.")
-# LKF_EKF_VALIDATION_INTEGRATED
-if(LKF_EKF_BUILD_TESTS)
-    enable_testing()
-    add_subdirectory(core/scalar_lkf)
-    add_subdirectory(core/scalar_lkf/validation)
-endif()]133;C\]666;vte.shell.preexec!\
-]133;C\]666;vte.shell.preexec!\========== TEST FILES ==========
-]133;C\]666;vte.shell.preexec!\./core/reference_lkf/tests/test_lkf.cpp
-./core/scalar_lkf/tests/test_scalar_lkf.cpp
-./core/scalar_lkf/validation/test_covariance_finite.cpp
-./core/scalar_lkf/validation/test_covariance_prediction.cpp
-./core/scalar_lkf/validation/test_covariance_symmetry.cpp
-./core/scalar_lkf/validation/test_failure_preserves_output.cpp
-./core/scalar_lkf/validation/test_finite_output.cpp
-./core/scalar_lkf/validation/test_invalid_acceleration_variance.cpp
-./core/scalar_lkf/validation/test_invalid_dt.cpp
-./core/scalar_lkf/validation/test_invalid_measurement_variance.cpp
-./core/scalar_lkf/validation/test_measurement_correction.cpp
-./core/scalar_lkf/validation/test_measurement_validity.cpp
-./core/scalar_lkf/validation/test_negative_dt.cpp
-./core/scalar_lkf/validation/test_nonfinite_covariance.cpp
-./core/scalar_lkf/validation/test_nonfinite_state.cpp
-./core/scalar_lkf/validation/test_prediction.cpp
-./core/scalar_lkf/validation/test_prediction_determinism.cpp
-./core/scalar_lkf/validation/test_prediction_only.cpp
-./core/scalar_lkf/validation/test_randomized_equivalence.cpp
-./core/scalar_lkf/validation/test_singular_innovation.cpp
-./core/scalar_lkf/validation/test_state_transition.cpp
-./core/scalar_lkf/validation/test_support.hpp
-./core/scalar_lkf/validation/test_zero_dt.cpp
-./core/scalar_lkf/validation/test_zero_velocity.cpp
-./tests/ekf/original/ekf_gpu_test_data.hpp
-./tests/ekf/original/test_ekf_gpu_interface.cpp
-]133;C\]666;vte.shell.preexec!\
-]133;C\]666;vte.shell.preexec!\========== BUILD DIRECTORIES ==========
-]133;C\]666;vte.shell.preexec!\./build
-./scripts/build
-]133;C\]666;vte.shell.preexec!\
-]133;C\]666;vte.shell.preexec!\========== DATASET DIRECTORIES ==========
-]133;C\]666;vte.shell.preexec!\128K	datasets/3D_ZeF20
-3.6G	datasets/KITTI_Tracking
-604K	datasets/MOT17
-128K	datasets/MOT20
-12K	datasets/synthetic
-17M	datasets/UA_DETRAC
-]133;C\]666;vte.shell.preexec!\
-]133;C\]666;vte.shell.preexec!\========== IMPLEMENTATION INVENTORY ==========
-]133;C\]666;vte.shell.preexec!\
----- include/lkf ----
-1040 bytes  include/lkf/original/lkf_original.hpp
-135 bytes  include/lkf/upgraded/steps/step_01_state_prediction.hpp
-1425 bytes  include/lkf/upgraded/detail/matrix3.hpp
-1551 bytes  include/lkf/original/gpu/lkf_original_gpu_stages.cuh
-158 bytes  include/lkf/upgraded/steps/step_02_covariance_prediction.hpp
-159 bytes  include/lkf/upgraded/steps/step_03_innovation_calculation.hpp
-165 bytes  include/lkf/upgraded/steps/step_06_state_correction.hpp
-174 bytes  include/lkf/upgraded/steps/step_05_kalman_gain.hpp
-181 bytes  include/lkf/upgraded/steps/step_07_joseph_covariance_correction.hpp
-185 bytes  include/lkf/upgraded/steps/step_04_innovation_covariance.hpp
-296 bytes  include/lkf/original/steps/step_01_state_prediction.hpp
-351 bytes  include/lkf/original/steps/step_02_covariance_prediction.hpp
-389 bytes  include/lkf/original/steps/step_03_innovation_calculation.hpp
-396 bytes  include/lkf/original/steps/step_06_state_correction.hpp
-439 bytes  include/lkf/original/steps/step_04_innovation_covariance.hpp
-447 bytes  include/lkf/original/steps/step_07_joseph_covariance_correction.hpp
-469 bytes  include/lkf/original/steps/step_05_kalman_gain.hpp
-502 bytes  include/lkf/upgraded/lkf_upgraded.hpp
-588 bytes  include/lkf/lkf_original_cpu.hpp
-595 bytes  include/lkf/lkf_original_gpu.hpp
-673 bytes  include/lkf/upgraded/lkf_upgraded_types.hpp
-703 bytes  include/lkf/lkf_original.hpp
-781 bytes  include/lkf/lkf_types.hpp
-810 bytes  include/lkf/lkf_batch_cpu.hpp
-983 bytes  include/lkf/lkf_original_cpu_parallel.hpp
-
----- include/ekf ----
-134 bytes  include/ekf/upgraded/ekf_upgraded_steps.hpp
-1456 bytes  include/ekf/ekf_types.hpp
-1760 bytes  include/ekf/upgraded/detail/ekf_3x3_solve.hpp
-192 bytes  include/ekf/upgraded/steps/step_01_state_prediction.hpp
-224 bytes  include/ekf/upgraded/steps/step_03_nonlinear_measurement_prediction.hpp
-2254 bytes  include/ekf/original/ekf_original.hpp
-228 bytes  include/ekf/upgraded/steps/step_04_measurement_jacobian.hpp
-239 bytes  include/ekf/upgraded/steps/step_08_state_correction.hpp
-261 bytes  include/ekf/upgraded/steps/step_02_covariance_prediction.hpp
-268 bytes  include/ekf/upgraded/steps/step_10_new_track_initialization.hpp
-274 bytes  include/ekf/upgraded/steps/step_05_innovation_calculation.hpp
-285 bytes  include/ekf/upgraded/steps/step_07_kalman_gain.hpp
-289 bytes  include/ekf/upgraded/detail/ekf_angle_normalization.hpp
-324 bytes  include/ekf/upgraded/steps/step_06_innovation_covariance.hpp
-330 bytes  include/ekf/upgraded/ekf_upgraded_solver.hpp
-338 bytes  include/ekf/upgraded/steps/step_09_joseph_covariance_correction.hpp
-349 bytes  include/ekf/upgraded/ekf_upgraded_types.hpp
-382 bytes  include/ekf/upgraded/ekf_upgraded_workspace.hpp
-406 bytes  include/ekf/upgraded/detail/ekf_atomic_tasks.hpp
-408 bytes  include/ekf/upgraded/detail/ekf_innovation.hpp
-460 bytes  include/ekf/upgraded/detail/ekf_detail.hpp
-496 bytes  include/ekf/upgraded/detail/ekf_state_update.hpp
-498 bytes  include/ekf/upgraded/detail/ekf_scalar_ops.hpp
-513 bytes  include/ekf/upgraded/detail/ekf_covariance_blocks.hpp
-536 bytes  include/ekf/original/ekf_original_gpu.hpp
-54 bytes  include/ekf/original/steps/step_01_state_prediction.hpp
-54 bytes  include/ekf/original/steps/step_02_covariance_prediction.hpp
-54 bytes  include/ekf/original/steps/step_03_nonlinear_measurement_prediction.hpp
-54 bytes  include/ekf/original/steps/step_04_measurement_jacobian.hpp
-54 bytes  include/ekf/original/steps/step_05_innovation_calculation.hpp
-54 bytes  include/ekf/original/steps/step_06_innovation_covariance.hpp
-54 bytes  include/ekf/original/steps/step_07_kalman_gain.hpp
-54 bytes  include/ekf/original/steps/step_08_state_correction.hpp
-54 bytes  include/ekf/original/steps/step_09_joseph_covariance_correction.hpp
-54 bytes  include/ekf/original/steps/step_10_new_track_initialization.hpp
-571 bytes  include/ekf/upgraded/detail/ekf_gain.hpp
-656 bytes  include/ekf/upgraded/detail/ekf_prediction.hpp
-688 bytes  include/ekf/upgraded/ekf_upgraded.hpp
-691 bytes  include/ekf/upgraded/detail/ekf_joseph_update.hpp
-700 bytes  include/ekf/upgraded/detail/ekf_track_initialization.hpp
-705 bytes  include/ekf/upgraded/detail/ekf_geometry.hpp
-742 bytes  include/ekf/upgraded/detail/ekf_jacobian.hpp
-934 bytes  include/ekf/upgraded/detail/ekf_matrix3_ops.hpp
-
----- src/lkf ----
-0 bytes  src/lkf/upgraded/cpu/lkf_upgraded_cpu_sequential.cpp
-0 bytes  src/lkf/upgraded/gpu/lkf_upgraded_gpu.cu
-0 bytes  src/lkf/upgraded/gpu/steps/step_01_state_prediction.cu
-0 bytes  src/lkf/upgraded/gpu/steps/step_02_covariance_prediction.cu
-0 bytes  src/lkf/upgraded/gpu/steps/step_03_innovation_calculation.cu
-0 bytes  src/lkf/upgraded/gpu/steps/step_04_innovation_covariance.cu
-0 bytes  src/lkf/upgraded/gpu/steps/step_05_kalman_gain.cu
-0 bytes  src/lkf/upgraded/gpu/steps/step_06_state_correction.cu
-0 bytes  src/lkf/upgraded/gpu/steps/step_07_joseph_covariance_correction.cu
-1097 bytes  src/lkf/original/cpu/steps/innovation_covariance.cpp
-1416 bytes  src/lkf/upgraded/cpu/steps/step_07_joseph_covariance_correction.cpp
-14413 bytes  src/lkf/original/cpu/lkf_original_cpu_parallel.cpp.pre_dedup_20261203_003250
-1971 bytes  src/lkf/original/gpu/steps/step_05_kalman_gain.cu
-1985 bytes  src/lkf/original/gpu/steps/step_07_joseph_covariance_correction.cu
-2205 bytes  src/lkf/original/gpu/steps/step_02_covariance_prediction.cu
-2291 bytes  src/lkf/original/cpu/steps/step_05_kalman_gain.cpp
-245 bytes  src/lkf/upgraded/cpu/steps/step_03_innovation_calculation.cpp
-255 bytes  src/lkf/upgraded/cpu/steps/step_04_innovation_covariance.cpp
-2594 bytes  src/lkf/original/cpu/steps/kalman_gain.cpp
-2601 bytes  src/lkf/original/cpu/steps/step_02_covariance_prediction.cpp
-2716 bytes  src/lkf/original/cpu/steps/joseph_covariance_correction.cpp
-2985 bytes  src/lkf/original/cpu/steps/step_07_joseph_covariance_correction.cpp
-3028 bytes  src/lkf/original/cpu/lkf_original_cpu_sequential.cpp
-304 bytes  src/lkf/upgraded/cpu/steps/step_01_state_prediction.cpp
-3211 bytes  src/lkf/original/cpu/lkf_original_batch_cpu.cpp
-368 bytes  src/lkf/upgraded/cpu/steps/step_06_state_correction.cpp
-393 bytes  src/lkf/original/cpu/steps/step_01_state_prediction.cpp
-409 bytes  src/lkf/original/cpu/steps/step_03_innovation_calculation.cpp
-4546 bytes  src/lkf/original/cpu/lkf_original_cpu_parallel.cpp
-465 bytes  src/lkf/original/cpu/steps/step_04_innovation_covariance.cpp
-4760 bytes  src/lkf/original/cpu/lkf_original_cpu.cpp
-4991 bytes  src/lkf/original/cpu/steps/covariance_prediction.cpp
-559 bytes  src/lkf/original/cpu/steps/step_06_state_correction.cpp
-562 bytes  src/lkf/upgraded/cpu/steps/step_05_kalman_gain.cpp
-623 bytes  src/lkf/upgraded/cpu/lkf_upgraded_cpu_parallel.cpp
-631 bytes  src/lkf/original/gpu/steps/step_03_innovation_calculation.cu
-674 bytes  src/lkf/original/gpu/steps/step_06_state_correction.cu
-676 bytes  src/lkf/original/cpu/steps/innovation.cpp
-703 bytes  src/lkf/upgraded/cpu/steps/step_02_covariance_prediction.cpp
-7057 bytes  src/lkf/original/gpu/lkf_original_gpu.cu
-711 bytes  src/lkf/original/cpu/steps/state_correction.cpp
-755 bytes  src/lkf/upgraded/cpu/lkf_upgraded_cpu.cpp
-814 bytes  src/lkf/original/gpu/steps/step_04_innovation_covariance.cu
-820 bytes  src/lkf/original/gpu/steps/step_01_state_prediction.cu
-830 bytes  src/lkf/original/cpu/steps/state_prediction.cpp
-
----- src/ekf ----
-0 bytes  src/ekf/original/gpu/steps/step_01_state_prediction.cu
-0 bytes  src/ekf/original/gpu/steps/step_02_covariance_prediction.cu
-0 bytes  src/ekf/original/gpu/steps/step_03_nonlinear_measurement_prediction.cu
-0 bytes  src/ekf/original/gpu/steps/step_04_measurement_jacobian.cu
-0 bytes  src/ekf/original/gpu/steps/step_05_innovation_calculation.cu
-0 bytes  src/ekf/original/gpu/steps/step_06_innovation_covariance.cu
-0 bytes  src/ekf/original/gpu/steps/step_07_kalman_gain.cu
-0 bytes  src/ekf/original/gpu/steps/step_08_state_correction.cu
-0 bytes  src/ekf/original/gpu/steps/step_09_joseph_covariance_correction.cu
-0 bytes  src/ekf/original/gpu/steps/step_10_new_track_initialization.cu
-0 bytes  src/ekf/upgraded/cpu/ekf_upgraded_cpu.cpp
-0 bytes  src/ekf/upgraded/cpu/steps/step_01_state_prediction.cpp
-0 bytes  src/ekf/upgraded/cpu/steps/step_02_covariance_prediction.cpp
-0 bytes  src/ekf/upgraded/cpu/steps/step_03_nonlinear_measurement_prediction.cpp
-0 bytes  src/ekf/upgraded/cpu/steps/step_04_measurement_jacobian.cpp
-0 bytes  src/ekf/upgraded/cpu/steps/step_05_innovation_calculation.cpp
-0 bytes  src/ekf/upgraded/cpu/steps/step_06_innovation_covariance.cpp
-0 bytes  src/ekf/upgraded/cpu/steps/step_07_kalman_gain.cpp
-0 bytes  src/ekf/upgraded/cpu/steps/step_08_state_correction.cpp
-0 bytes  src/ekf/upgraded/cpu/steps/step_09_joseph_covariance_correction.cpp
-0 bytes  src/ekf/upgraded/cpu/steps/step_10_new_track_initialization.cpp
-0 bytes  src/ekf/upgraded/gpu/steps/step_01_state_prediction.cu
-0 bytes  src/ekf/upgraded/gpu/steps/step_02_covariance_prediction.cu
-0 bytes  src/ekf/upgraded/gpu/steps/step_03_nonlinear_measurement_prediction.cu
-0 bytes  src/ekf/upgraded/gpu/steps/step_04_measurement_jacobian.cu
-0 bytes  src/ekf/upgraded/gpu/steps/step_05_innovation_calculation.cu
-0 bytes  src/ekf/upgraded/gpu/steps/step_06_innovation_covariance.cu
-0 bytes  src/ekf/upgraded/gpu/steps/step_07_kalman_gain.cu
-0 bytes  src/ekf/upgraded/gpu/steps/step_08_state_correction.cu
-0 bytes  src/ekf/upgraded/gpu/steps/step_09_joseph_covariance_correction.cu
-0 bytes  src/ekf/upgraded/gpu/steps/step_10_new_track_initialization.cu
-1185 bytes  src/ekf/original/cpu/steps/step_03_nonlinear_measurement_prediction.cpp
-1220 bytes  src/ekf/original/cpu/steps/step_10_new_track_initialization.cpp
-1400 bytes  src/ekf/original/cpu/steps/step_06_innovation_covariance.cpp
-1529 bytes  src/ekf/original/cpu/ekf_original_cpu_parallel.cpp
-1554 bytes  src/ekf/original/cpu/steps/step_04_measurement_jacobian.cpp
-1690 bytes  src/ekf/original/cpu/ekf_original_cpu_sequential.cpp
-2351 bytes  src/ekf/original/cpu/steps/step_02_covariance_prediction.cpp
-2671 bytes  src/ekf/original/cpu/steps/step_07_kalman_gain.cpp
-3561 bytes  src/ekf/original/cpu/steps/step_09_joseph_covariance_correction.cpp
-368 bytes  src/ekf/original/cpu/ekf_original_cpu.cpp
-565 bytes  src/ekf/upgraded/cpu/ekf_upgraded_cpu_parallel.cpp
-662 bytes  src/ekf/original/cpu/steps/step_08_state_correction.cpp
-674 bytes  src/ekf/upgraded/cpu/ekf_upgraded_cpu_sequential.cpp
-836 bytes  src/ekf/upgraded/gpu/ekf_upgraded_gpu.cu
-856 bytes  src/ekf/original/cpu/steps/step_01_state_prediction.cpp
-878 bytes  src/ekf/original/gpu/ekf_original_gpu.cu
-921 bytes  src/ekf/original/cpu/steps/step_05_innovation_calculation.cpp
-
----- apps/lkf ----
-0 bytes  apps/lkf/original/lkf_original_cpu_parallel.cpp
-0 bytes  apps/lkf/original/lkf_original_cpu_sequential.cpp
-0 bytes  apps/lkf/original/lkf_original_gpu.cu
-0 bytes  apps/lkf/upgraded/lkf_upgraded_cpu_parallel.cpp
-0 bytes  apps/lkf/upgraded/lkf_upgraded_cpu_sequential.cpp
-0 bytes  apps/lkf/upgraded/lkf_upgraded_gpu.cu
-
----- apps/ekf ----
-0 bytes  apps/ekf/original/ekf_original_cpu_parallel.cpp
-0 bytes  apps/ekf/original/ekf_original_cpu_sequential.cpp
-0 bytes  apps/ekf/original/ekf_original_gpu.cu
-0 bytes  apps/ekf/upgraded/ekf_upgraded_cpu_parallel.cpp
-0 bytes  apps/ekf/upgraded/ekf_upgraded_cpu_sequential.cpp
-0 bytes  apps/ekf/upgraded/ekf_upgraded_gpu.cu
-
----- benchmarks ----
-0 bytes  benchmarks/adaptive/adaptive_benchmark.cpp
-0 bytes  benchmarks/calibration/calibration_main.cpp
-0 bytes  benchmarks/calibration/cpu_calibration.cpp
-0 bytes  benchmarks/calibration/crossover_measurement.cpp
-0 bytes  benchmarks/calibration/gpu_calibration.cu
-0 bytes  benchmarks/calibration/transfer_measurement.cu
-0 bytes  benchmarks/ekf/ekf_benchmark.cpp
-0 bytes  benchmarks/lkf/lkf_benchmark.cpp
-0 bytes  benchmarks/results/processed/.gitkeep
-0 bytes  benchmarks/results/raw/.gitkeep
-11513 bytes  benchmarks/lkf/original_lkf_cpu_batch_benchmark.cpp
-14099 bytes  benchmarks/lkf/original_lkf_scheduler_comparison.cpp
-2848 bytes  benchmarks/lkf/original_lkf_gpu_batch_benchmark.cpp
-2971 bytes  benchmarks/lkf/original_lkf_benchmark.cpp
-5144 bytes  benchmarks/common/operation_dag_benchmark.cpp
-5599 bytes  benchmarks/common/ready_queue_scheduler_benchmark.cpp
-93 bytes  benchmarks/ekf/original_ekf_gpu_schema.csv
-]133;C\]666;vte.shell.preexec!\
-]133;C\]666;vte.shell.preexec!\==================================================
-]133;C\]666;vte.shell.preexec!\PREFLIGHT COMPLETE
-]133;C\]666;vte.shell.preexec!\==================================================
-]133;C\]666;vte.shell.preexec!\
-]133;C\]666;vte.shell.preexec!\Report saved to:
-]133;C\]666;vte.shell.preexec!\/home/cvlab/Desktop/Hardwareacceleration/results/university_preflight_20261207_125506.txt
-]133;C\]666;vte.shell.preexec!\
-]133;C\]666;vte.shell.preexec!\No source files were modified.
-]666;vte.shell.postexec=0\]7;file://HP-ProDesk-600-G5-MT/home/cvlab/Desktop/Hardwareacceleration\]0;cvlab@HP-ProDesk-600-G5-MT:~/Desktop/Hardwareacceleration\]666;vte.shell.precmd!\[?2004h]0;cvlab@HP-ProDesk-600-G5-MT: ~/Desktop/Hardwareacceleration[01;32mcvlab@HP-ProDesk-600-G5-MT[00m:[01;34m~/Desktop/Hardwareacceleration[00m$ [K]0;cvlab@HP-ProDesk-600-G5-MT: ~/Desktop/Hardwareacceleration[01;32mcvlab@HP-ProDesk-600-G5-MT[00m:[01;34m~/Desktop/Hardwareacceleration[00m$ [K]0;cvlab@HP-ProDesk-600-G5-MT: ~/Desktop/Hardwareacceleration[01;32mcvlab@HP-ProDesk-600-G5-MT[00m:[01;34m~/Desktop/Hardwareacceleration[00m$ [7mcd ~/Desktop/Hardwareacceleration[27m
-
-[7mecho "=========================================="[27m
-[7mecho "LKF-EKF IMPLEMENTATION AUDIT"[27m
-[7mecho "=========================================="[27m
-
-[7mecho[27m
-[7mecho "1. GIT STATUS"[27m
-[7mgit status --short[27m
-
-[7mecho[27m
-[7mecho "2. ROOT CMAKE"[27m
-[7msed -n '1,240p' CMakeLists.txt[27m
-
-[7mecho[27m
-[7mecho "3. SCALAR LKF CMAKE"[27m
-[7mcat core/scalar_lkf/CMakeLists.txt[27m
-
-[7mecho[27m
-[7mecho "4. VALIDATION CMAKE"[27m
-[7mcat core/scalar_lkf/validation/CMakeLists.txt[27m
-
-[7mecho[27m
-[7mecho "5. CUDA AVAILABILITY"[27m
-[7mcommand -v nvcc || echo "NVCC NOT AVAILABLE"[27m
-
-[7mecho[27m
-[7mecho "6. EXISTING BUILD CONFIGURATION"[27m
-
-[7mcmake -S . -B build \[27m
-[7m    -G Ninja \[27m
-[7m    -DLKF_EKF_ENABLE_CUDA=OFF \[27m
-[7m    -DLKF_EKF_ENABLE_OPENMP=ON \[27m
-[7m    -DLKF_EKF_BUILD_TESTS=ON \[27m
-[7m    -DLKF_EKF_BUILD_APPS=OFF \[27m
-[7m    -DLKF_EKF_BUILD_BENCHMARKS=OFF[27m
-
-[7mecho[27m
-[7mecho "7. BUILD"[27m
-
-[7mcmake --build build -j6[27m
-
-[7mecho[27m
-[7mecho "8. TESTS"[27m
-
-[7mctest --test-dir build --output-on-failure[27m
-
-[7mecho[27m
-[7mecho "=========================================="[27m
-[7mecho "AUDIT COMPLETE"[27m
-[7mecho "=========================================="[27m[A[A[A[A[A[A[A[A[A[A[A[A[A[A[A[A[A[A[A[A[A[A[A[A[A[A[A[A[A[A[A[A[A[A[A[A[A[A[A[A[A[A[A[A[A[A[A[A[A[A]0;cvlab@HP-ProDesk-600-G5-MT: ~/Desktop/Hardwareacceleration[01;32mcvlab@HP-ProDesk-600-G5-MT[00m:[01;34m~/Desktop/Hardwareacceleration[00m$ cd ~/Desktop/Hardwareacceleration
-
-echo "=========================================="
-echo "LKF-EKF IMPLEMENTATION AUDIT"
-echo "=========================================="
-
-echo
-echo "1. GIT STATUS"
-git status --short
-
-echo
-echo "2. ROOT CMAKE"
-sed -n '1,240p' CMakeLists.txt
-
-echo
-echo "3. SCALAR LKF CMAKE"
-cat core/scalar_lkf/CMakeLists.txt
-
-echo
-echo "4. VALIDATION CMAKE"
-cat core/scalar_lkf/validation/CMakeLists.txt
-
-echo
-echo "5. CUDA AVAILABILITY"
-command -v nvcc || echo "NVCC NOT AVAILABLE"
-
-echo
-echo "6. EXISTING BUILD CONFIGURATION"
-
-cmake -S . -B build \
-    -G Ninja \
-    -DLKF_EKF_ENABLE_CUDA=OFF \
-    -DLKF_EKF_ENABLE_OPENMP=ON \
-    -DLKF_EKF_BUILD_TESTS=ON \
-    -DLKF_EKF_BUILD_APPS=OFF \
-    -DLKF_EKF_BUILD_BENCHMARKS=OFF
-
-echo
-echo "7. BUILD"
-
-cmake --build build -j6
-
-echo
-echo "8. TESTS"
-
-ctest --test-dir build --output-on-failure
-
-echo
-echo "=========================================="
-echo "AUDIT COMPLETE"
-echo "=========================================="
-[?2004l]133;C\]666;vte.shell.preexec!\]133;C\]666;vte.shell.preexec!\==========================================
-]133;C\]666;vte.shell.preexec!\LKF-EKF IMPLEMENTATION AUDIT
-]133;C\]666;vte.shell.preexec!\==========================================
-]133;C\]666;vte.shell.preexec!\
-]133;C\]666;vte.shell.preexec!\1. GIT STATUS
-]133;C\]666;vte.shell.preexec!\?? datasets/
-?? results/university_preflight_20261207_125506.txt
-]133;C\]666;vte.shell.preexec!\
-]133;C\]666;vte.shell.preexec!\2. ROOT CMAKE
-]133;C\]666;vte.shell.preexec!\cmake_minimum_required(VERSION 3.24)
-
-project(LKF_EKF
-    VERSION 1.0.0
-    DESCRIPTION "Lightweight Linear and Extended Kalman Filter Research Project"
-    LANGUAGES CXX
-)
-
-set(CMAKE_CXX_STANDARD 17)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_CXX_EXTENSIONS OFF)
-
-option(LKF_EKF_ENABLE_OPENMP "Enable OpenMP when available" ON)
-option(LKF_EKF_ENABLE_CUDA "Enable CUDA when available" ON)
-option(LKF_EKF_BUILD_APPS "Build application targets when sources are ready" OFF)
-option(LKF_EKF_BUILD_TESTS "Build reference and scalar LKF tests" ON)
-option(LKF_EKF_BUILD_BENCHMARKS "Build benchmarks" OFF)
-
-list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
-
-include(CompilerOptions)
-include(Dependencies)
-include(EnableOpenMP)
-include(EnableCUDA)
-include(BuildTargets)
-
-lkf_ekf_configure_compiler()
-lkf_ekf_find_dependencies()
-lkf_ekf_configure_openmp()
-lkf_ekf_configure_cuda()
-
-if(LKF_EKF_BUILD_TESTS)
-    add_subdirectory(core/scalar_lkf)
-    add_subdirectory(core/scalar_lkf/validation)
-endif()
-
-if(LKF_EKF_BUILD_APPS)
-    lkf_ekf_configure_targets()
-else()
-    message(STATUS "Application targets disabled until implementation sources are verified.")
-endif()
-
-message(STATUS "LKF-EKF CMake configuration completed.")
-# LKF_EKF_VALIDATION_INTEGRATED
-if(LKF_EKF_BUILD_TESTS)
-    enable_testing()
-    add_subdirectory(core/scalar_lkf)
-    add_subdirectory(core/scalar_lkf/validation)
-endif()]133;C\]666;vte.shell.preexec!\
-]133;C\]666;vte.shell.preexec!\3. SCALAR LKF CMAKE
-]133;C\]666;vte.shell.preexec!\cmake_minimum_required(VERSION 3.20)
-project(scalar_lkf LANGUAGES CXX)
-
-set(CMAKE_CXX_STANDARD 17)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
-
-add_subdirectory(
-    "${CMAKE_CURRENT_SOURCE_DIR}/../reference_lkf"
-    "${CMAKE_CURRENT_BINARY_DIR}/reference_lkf"
-)
-
-add_library(scalar_lkf
-    src/detail.cpp
-    src/predict.cpp
-    src/update.cpp
-    src/filter.cpp
-)
-
-target_include_directories(scalar_lkf PUBLIC
-    "${CMAKE_CURRENT_SOURCE_DIR}/include"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../reference_lkf/include"
-)
-
-target_link_libraries(scalar_lkf PUBLIC reference_lkf)
-
-if(MSVC)
-    target_compile_options(scalar_lkf PRIVATE /W4 /permissive-)
-else()
-    target_compile_options(scalar_lkf PRIVATE -Wall -Wextra -Wpedantic)
-endif()
-
-add_executable(test_scalar_lkf tests/test_scalar_lkf.cpp)
-target_link_libraries(test_scalar_lkf PRIVATE scalar_lkf)
-
-enable_testing()
-add_test(NAME scalar_lkf_comparison COMMAND test_scalar_lkf)]133;C\]666;vte.shell.preexec!\
-]133;C\]666;vte.shell.preexec!\4. VALIDATION CMAKE
-]133;C\]666;vte.shell.preexec!\cmake_minimum_required(VERSION 3.20)
-
-if(NOT TARGET scalar_lkf)
-    add_subdirectory(
-        "${CMAKE_CURRENT_LIST_DIR}/.."
-        "${CMAKE_CURRENT_BINARY_DIR}/scalar_lkf"
-    )
-endif()
-
-add_executable(scalar_lkf_validation
-    main.cpp
-    test_prediction.cpp
-    test_covariance_prediction.cpp
-    test_covariance_symmetry.cpp
-    test_measurement_correction.cpp
-    test_prediction_only.cpp
-    test_randomized_equivalence.cpp
-    test_invalid_dt.cpp
-    test_invalid_measurement_variance.cpp
-    test_singular_innovation.cpp
-    test_failure_preserves_output.cpp
-)
-
-target_link_libraries(
-    scalar_lkf_validation
-    PRIVATE scalar_lkf
-)
-
-if(MSVC)
-    target_compile_options(
-        scalar_lkf_validation PRIVATE /W4 /permissive-
-    )
-else()
-    target_compile_options(
-        scalar_lkf_validation PRIVATE
-        -Wall -Wextra -Wpedantic
-    )
-endif()
-
-enable_testing()
-
-add_test(
-    NAME scalar_lkf_validation
-    COMMAND scalar_lkf_validation
-)]133;C\]666;vte.shell.preexec!\
-]133;C\]666;vte.shell.preexec!\5. CUDA AVAILABILITY
-]133;C\]666;vte.shell.preexec!\NVCC NOT AVAILABLE
-]133;C\]666;vte.shell.preexec!\
-]133;C\]666;vte.shell.preexec!\6. EXISTING BUILD CONFIGURATION
-]133;C\]666;vte.shell.preexec!\CMake Error: The current CMakeCache.txt directory /home/cvlab/Desktop/Hardwareacceleration/build/CMakeCache.txt is different than the directory e:/LKF--EKF/build where CMakeCache.txt was created. This may result in binaries being created in the wrong place. If you are not sure, reedit the CMakeCache.txt
-CMake Error: The source "/home/cvlab/Desktop/Hardwareacceleration/CMakeLists.txt" does not match the source "E:/LKF--EKF/CMakeLists.txt" used to generate cache.  Re-run cmake with a different source directory.
