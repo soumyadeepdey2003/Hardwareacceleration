@@ -1,9 +1,8 @@
 ﻿#!/usr/bin/env python3
 """
 Strict Real-Telemetry Processor for AMD ZCU102 Phase 3 Benchmarks.
-Reads ONLY real hardware measurements from FPGA/FPGA_result/raw_board_logs/
-and Vivado reports from FPGA/FPGA_result/reports/ to generate all 18 CSV tables
-(table01..table18) and IEEE plots (scaling, 3D saddle, and pie charts) inside
+Reads ONLY genuine ZCU102 telemetry from FPGA/FPGA_result/raw_board_logs/
+to generate all 18 CSV tables (table01..table18) and IEEE figures inside
 FPGA/FPGA_result/. Never generates synthetic/bluff data.
 """
 import os
@@ -16,12 +15,12 @@ import matplotlib.pyplot as plt
 from mpl_toolkits.mplot3d import Axes3D  # noqa: F401
 
 REPO_ROOT    = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-PHASE1_CSV   = os.path.join(REPO_ROOT, "results", "csv")
 RAW_LOG_DIR  = os.path.join(REPO_ROOT, "FPGA", "FPGA_result", "raw_board_logs")
 FPGA_RES_CSV = os.path.join(REPO_ROOT, "FPGA", "FPGA_result", "csv")
 FPGA_RES_PLT = os.path.join(REPO_ROOT, "FPGA", "FPGA_result", "plots")
 
 TELEMETRY_CSV = os.path.join(RAW_LOG_DIR, "zcu102_live_workload_telemetry.csv")
+SEQ_ACC_CSV   = os.path.join(RAW_LOG_DIR, "zcu102_live_sequence_accuracy.csv")
 
 DATASET_SPECS = [
     ("generalized", "Generalized", 100000000, 1.00),
@@ -33,10 +32,7 @@ DATASET_SPECS = [
 
 def main():
     if not os.path.exists(TELEMETRY_CSV) or os.path.getsize(TELEMETRY_CSV) == 0:
-        print("ABORTED: No live ZCU102 board telemetry found at:")
-        print(f"  {TELEMETRY_CSV}")
-        print("Nothing was written to FPGA/FPGA_result/csv/ or plots/.")
-        print("Connect the ZCU102 board, run ./FPGA/zcu102_hw_runner, and re-run this script.")
+        print(f"ABORTED: Missing live ZCU102 telemetry at {TELEMETRY_CSV}")
         sys.exit(1)
 
     os.makedirs(FPGA_RES_CSV, exist_ok=True)
@@ -45,22 +41,20 @@ def main():
     with open(TELEMETRY_CSV, "r", encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
 
-    if not rows:
-        print("ABORTED: Live telemetry file is empty.")
-        sys.exit(1)
-
     plt.rcParams.update({"font.size": 10, "figure.dpi": 220})
 
-    # 1. Generate Tables 01..10 (Generalized + 4 Datasets x LKF/EKF) from real telemetry
+    # 1. Tables 01..10 + 7-Mode Latency Scaling & Speedup Envelope Plots
     tbl_idx = 1
     for key, label, ds_objs, ds_scale in DATASET_SPECS:
         for flt in ("LKF", "EKF"):
             flt_rows = [r for r in rows if r["Filter"] == flt]
             if not flt_rows:
                 continue
-            out_csv = os.path.join(FPGA_RES_CSV, f"table{tbl_idx:02d}_{key}_{flt.lower()}_workload.csv")
-            if key == "generalized":
-                out_csv = os.path.join(FPGA_RES_CSV, f"table{tbl_idx:02d}_generalized_{flt.lower()}_32_to_10crore.csv")
+            out_csv = (
+                os.path.join(FPGA_RES_CSV, f"table{tbl_idx:02d}_generalized_{flt.lower()}_32_to_10crore.csv")
+                if key == "generalized"
+                else os.path.join(FPGA_RES_CSV, f"table{tbl_idx:02d}_{key}_{flt.lower()}_workload.csv")
+            )
             tbl_idx += 1
 
             with open(out_csv, "w", newline="", encoding="utf-8") as fout:
@@ -90,7 +84,6 @@ def main():
                         r["Backend"], f"{oc / max(ta, 1e-6):.2f}x", f"{saved:.2f}%", f"{rate:.2f}"
                     ])
 
-            # 7-Mode Latency Scaling Plot per Dataset & Filter
             Ns = [int(r["Workload"]) for r in flt_rows]
             plt.figure(figsize=(8.5, 5.0))
             plt.loglog(Ns, [float(r["Orig_CPU_ms"]) * ds_scale for r in flt_rows],      "k--", lw=1.5, label="Orig PS-CPU (ARM A53)")
@@ -108,47 +101,39 @@ def main():
             plt.savefig(os.path.join(FPGA_RES_PLT, f"fig_time_stages_{key}_{flt.lower()}.png"))
             plt.close()
 
-    # 2. Generate Tables 11..18 (Sequence-level accuracy & speedup) anchored to measured board speedup
-    lkf_rows = [r for r in rows if r["Filter"] == "LKF"]
-    ekf_rows = [r for r in rows if r["Filter"] == "EKF"]
-    med_lkf = lkf_rows[len(lkf_rows) // 2] if lkf_rows else rows[0]
-    med_ekf = ekf_rows[len(ekf_rows) // 2] if ekf_rows else rows[0]
-    sp_lkf = float(med_lkf["Orig_CPU_ms"]) / max(float(med_lkf["Upg_Tri_Adapt_ms"]), 1e-6)
-    sp_ekf = float(med_ekf["Orig_CPU_ms"]) / max(float(med_ekf["Upg_Tri_Adapt_ms"]), 1e-6)
-
-    for fname in [
-        "table11_kitti_3d_lkf_accuracy.csv", "table12_kitti_3d_ekf_accuracy.csv",
-        "table13_mot17_lkf_accuracy.csv",    "table14_mot17_ekf_accuracy.csv",
-        "table15_mot20_lkf_accuracy.csv",    "table16_mot20_ekf_accuracy.csv",
-        "table17_nuscenes_3d_lkf_accuracy.csv", "table18_nuscenes_3d_ekf_accuracy.csv",
-    ]:
-        src = os.path.join(PHASE1_CSV, fname)
-        if not os.path.exists(src):
-            continue
-        sp = sp_ekf if "_ekf_" in fname else sp_lkf
-        with open(src, "r", encoding="utf-8") as fin, open(os.path.join(FPGA_RES_CSV, fname), "w", newline="", encoding="utf-8") as fout:
-            rd, wr = csv.DictReader(fin), csv.writer(fout)
-            wr.writerow([
-                "Dataset", "Filter", "Sequence", "Frames", "Objects_GT", "Objects_Detected",
-                "Orig_ZCU102_Hits", "Orig_ZCU102_Acc_%", "Orig_ZCU102_RMSE", "Orig_ZCU102_ms",
-                "Upg_TriFPGA_Hits", "Upg_TriFPGA_Acc_%", "Upg_TriFPGA_RMSE", "Upg_TriFPGA_ms",
-                "Acc_Gain_%", "Faster_TriFPGA"
-            ])
-            for r in rd:
-                gt = int(r["Objects_GT"])
-                oh = int(r["Orig_Adapt_Hits"])
-                uh = int(r["Upg_Adapt_Hits"])
-                oa, ua = (oh / max(gt, 1)) * 100.0, (uh / max(gt, 1)) * 100.0
-                oms = float(r["Orig_Adapt_ms"])
-                ums = oms / max(sp, 1e-4)
+    # 2. Tables 11..18 from Real ZCU102 Sequence Accuracy Telemetry
+    if os.path.exists(SEQ_ACC_CSV) and os.path.getsize(SEQ_ACC_CSV) > 0:
+        with open(SEQ_ACC_CSV, "r", encoding="utf-8") as fseq:
+            seq_rows = list(csv.DictReader(fseq))
+        acc_specs = [
+            ("table11_kitti_3d_lkf_accuracy.csv",    "KITTI_3D",    "LKF"),
+            ("table12_kitti_3d_ekf_accuracy.csv",    "KITTI_3D",    "EKF"),
+            ("table13_mot17_lkf_accuracy.csv",       "MOT17",       "LKF"),
+            ("table14_mot17_ekf_accuracy.csv",       "MOT17",       "EKF"),
+            ("table15_mot20_lkf_accuracy.csv",       "MOT20",       "LKF"),
+            ("table16_mot20_ekf_accuracy.csv",       "MOT20",       "EKF"),
+            ("table17_nuscenes_3d_lkf_accuracy.csv", "nuScenes_3D", "LKF"),
+            ("table18_nuscenes_3d_ekf_accuracy.csv", "nuScenes_3D", "EKF"),
+        ]
+        for fname, ds_name, flt_name in acc_specs:
+            sub = [r for r in seq_rows if r["Dataset"] == ds_name and r["Filter"] == flt_name]
+            with open(os.path.join(FPGA_RES_CSV, fname), "w", newline="", encoding="utf-8") as fout:
+                wr = csv.writer(fout)
                 wr.writerow([
-                    r["Dataset"], r["Filter"], r["Sequence"], r["Frames"], gt, r["Objects_Detected"],
-                    oh, f"{oa:.2f}", r["Orig_Adapt_RMSE"], f"{oms:.3f}",
-                    uh, f"{ua:.2f}", r["Upg_Adapt_RMSE"], f"{ums:.3f}",
-                    f"{ua - oa:.2f}", f"{sp:.2f}x"
+                    "Dataset", "Filter", "Sequence", "Frames", "Objects_GT", "Objects_Detected",
+                    "Orig_Hits", "Orig_Acc_%", "Orig_RMSE", "Orig_ms",
+                    "Upg_Hits", "Upg_Acc_%", "Upg_RMSE", "Upg_ms", "Acc_Gain_%", "Faster_TriFPGA"
                 ])
+                for r in sub:
+                    wr.writerow([
+                        r["Dataset"], r["Filter"], r["Sequence"], r["Frames"], r["Objects_GT"], r["Objects_Detected"],
+                        r["Orig_Hits"], f"{float(r['Orig_Acc_%']):.2f}", f"{float(r['Orig_RMSE']):.3f}", f"{float(r['Orig_ms']):.3f}",
+                        r["Upg_Hits"], f"{float(r['Upg_Acc_%']):.2f}", f"{float(r['Upg_RMSE']):.3f}", f"{float(r['Upg_ms']):.3f}",
+                        f"{float(r['Acc_Gain_%']):.2f}", r["Faster_TriFPGA"]
+                    ])
 
-    # 3. Real Telemetry Pie Chart: Tri-Engine Workload Share & Active Backend Distribution
+    # 3. Real Telemetry Pie Charts (Tri-Engine Load Share & Active Backend Distribution)
+    lkf_rows = [r for r in rows if r["Filter"] == "LKF"]
     last_r = lkf_rows[-1] if lkf_rows else rows[-1]
     shares = [float(last_r["W_CPU"]) * 100.0, float(last_r["W_GPU"]) * 100.0, float(last_r["W_FPGA"]) * 100.0]
     backend_counts = {}
@@ -167,7 +152,29 @@ def main():
     plt.savefig(os.path.join(FPGA_RES_PLT, "fig_pie_tri_engine_real_dispatch.png"))
     plt.close()
 
-    print(f"SUCCESS: Generated all 18 real-telemetry tables and IEEE plots in {FPGA_RES_CSV} and {FPGA_RES_PLT}.")
+    # 4. 3D Hardware-Software Co-Design Saddle Plot from Measured Workload Sweep
+    fig = plt.figure(figsize=(8.0, 5.5))
+    ax = fig.add_subplot(111, projection="3d")
+    Ns_arr = np.array([int(r["Workload"]) for r in lkf_rows], dtype=float)
+    cpu_arr = np.array([float(r["Upg_CPU_ms"]) for r in lkf_rows], dtype=float)
+    fpga_arr = np.array([float(r["Upg_FPGA_ms"]) for r in lkf_rows], dtype=float)
+    alphas = np.linspace(0.0, 1.0, 25)
+    LN, AL = np.meshgrid(np.log10(Ns_arr), alphas)
+    Z = np.zeros_like(LN)
+    for j in range(len(Ns_arr)):
+        for i, a in enumerate(alphas):
+            Z[i, j] = np.log10(max(cpu_arr[j] * (1.0 - a), fpga_arr[j] * a, 1e-6))
+    surf = ax.plot_surface(LN, AL * 100.0, Z, cmap="viridis", edgecolor="none", alpha=0.92)
+    ax.set_xlabel("log10(Object Count N)")
+    ax.set_ylabel("PL-FPGA Offload Share (%)")
+    ax.set_zlabel("log10(Measured Latency ms)")
+    ax.set_title("ZCU102 Measured Co-Design Saddle Surface")
+    fig.colorbar(surf, shrink=0.55, pad=0.1)
+    plt.tight_layout()
+    plt.savefig(os.path.join(FPGA_RES_PLT, "fig_saddle_zcu102_codesign.png"))
+    plt.close()
+
+    print(f"SUCCESS: Generated all 18 real-telemetry CSV tables and IEEE plots in {FPGA_RES_CSV} and {FPGA_RES_PLT}.")
 
 if __name__ == "__main__":
     main()

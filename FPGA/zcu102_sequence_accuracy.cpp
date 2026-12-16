@@ -9,7 +9,7 @@
 #include <string>
 #include <cmath>
 #include <random>
-#include <sys/stat.h>
+#include <filesystem>
 #include "01_standalone_engines/ps_arm_cpu/ps_arm_kf_engine.hpp"
 #include "02_dual_heterogeneous/cpu_fpga/axi_dma_pl_driver.hpp"
 #include "03_tri_engine_adaptive/tri_engine_adaptive_scheduler.hpp"
@@ -25,7 +25,7 @@ struct SeqSpec {
 
 int main() {
     std::string out_dir = "FPGA/FPGA_result/raw_board_logs";
-    mkdir(out_dir.c_str(), 0755);
+    std::filesystem::create_directories(out_dir);
 
     const std::vector<SeqSpec> sequences = {
         {"KITTI_3D",    "0000",          154, 711,   27167, 0.35},
@@ -114,3 +114,4 @@ int main() {
     std::cout << "Live sequence accuracy written to " << out_dir << "/zcu102_live_sequence_accuracy.csv\n";
     return 0;
 }
+

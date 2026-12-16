@@ -10,7 +10,7 @@
 #include <string>
 #include <cmath>
 #include <algorithm>
-#include <sys/stat.h>
+#include <filesystem>
 #include "01_standalone_engines/ps_arm_cpu/ps_arm_kf_engine.hpp"
 #include "02_dual_heterogeneous/cpu_gpu/ps_cpu_mali_partitioner.hpp"
 #include "02_dual_heterogeneous/cpu_fpga/axi_dma_pl_driver.hpp"
@@ -19,7 +19,7 @@
 
 int main() {
     std::string out_dir = "FPGA/FPGA_result/raw_board_logs";
-    mkdir(out_dir.c_str(), 0755);
+    std::filesystem::create_directories(out_dir);
 
     const std::vector<size_t> workloads = {
         32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536,
@@ -78,3 +78,4 @@ int main() {
     std::cout << "Live 7-mode ZCU102 telemetry written to " << out_dir << "/zcu102_live_workload_telemetry.csv\n";
     return 0;
 }
+
