@@ -1,0 +1,4 @@
+Function_Area,Laptop_CPU_GPU_Pattern,ZCU102_Target_Pattern,Notes
+State_Representation,Floating-point NumPy/C++ arrays,Fixed-point Q16.16 (int32_t) + RTL ports,Matches zcu102_hw_runner.cpp and Verilog core
+Batch_Execution,Host threads / desktop GPU kernels,OpenMP on ARM A53 + Mali-400 + AXI-DMA to PL,Chunked DMA ring buffer prevents DDR4 exhaustion at N=100M
+Telemetry_And_Plots,Desktop benchmark plots,Live zcu102_live_workload_telemetry.csv,run_zcu102_fpga_suite.py requires real board CSV

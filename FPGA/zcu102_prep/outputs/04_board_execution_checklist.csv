@@ -1,0 +1,5 @@
+Step_Order,Task,Command_Or_Target,Expected_Output
+1,Pull latest repo on university machine,git pull origin main,Latest FPGA/ and zcu102_prep/ files present
+2,Synthesize RTL & schematic in Vivado,vivado -mode batch -source FPGA/vivado_projects/synth_and_schematic.tcl,zcu102_rtl_dataflow_schematic.pdf + utilization/timing/power .rpt
+3,Build & run ZCU102 C++ runner,g++ -O3 -fopenmp -std=c++17 FPGA/zcu102_hw_runner.cpp -o FPGA/zcu102_hw_runner && ./FPGA/zcu102_hw_runner,FPGA/FPGA_result/raw_board_logs/zcu102_live_workload_telemetry.csv
+4,Generate 18 real tables & plots,./FPGA/run_all_fpga_benchmarks.sh,All 18 CSVs and IEEE plots in FPGA/FPGA_result/csv/ and plots/

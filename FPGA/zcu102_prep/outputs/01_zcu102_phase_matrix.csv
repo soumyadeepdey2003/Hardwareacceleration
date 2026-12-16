@@ -1,0 +1,9 @@
+Phase,Submode,Target_Engine,Source_Path,Board_Action
+Phase_2_Prep,Laptop_Sync_And_Staging,Windows_PowerShell,FPGA/zcu102_prep/,"Stage scripts, 5 CSVs, pie plot, push to GitHub"
+Phase_3A_Standalone,ARM_Cortex_A53,PS_CPU_Q16,FPGA/01_standalone_engines/ps_arm_cpu/ps_arm_kf_engine.hpp,Compile and run 1-thread vs 4-thread Q16 KF
+Phase_3A_Standalone,PS_Mali400_GPU,PS_GPU_OpenCL,FPGA/01_standalone_engines/ps_mali_gpu/mali400_kf_kernel.cl,Run Mali-400 MP2 OpenCL/compute kernel
+Phase_3A_Standalone,PL_FPGA_RTL,ZCU102_PL,FPGA/01_standalone_engines/pl_fpga_rtl/rtl/zcu102_lkf_ekf_accel_top.v,Synthesize/implement in Vivado & load bitstream
+Phase_3B_Dual,CPU_GPU_PS_Hetero,PS_CPU_Plus_GPU,FPGA/02_dual_heterogeneous/cpu_gpu/ps_cpu_mali_partitioner.hpp,Benchmark ARM A53 + Mali-400 co-execution
+Phase_3B_Dual,CPU_FPGA_AXI_DMA,PS_CPU_Plus_PL,FPGA/02_dual_heterogeneous/cpu_fpga/axi_dma_pl_driver.hpp,Benchmark AXI-DMA transfer + PL offload
+Phase_3B_Dual,GPU_FPGA_Pipeline,PS_GPU_Plus_PL,FPGA/02_dual_heterogeneous/gpu_fpga/mali_fpga_pipeline.hpp,Benchmark Mali-400 + PL pipeline
+Phase_3C_Adaptive,Tri_Engine_Scheduler,PS_CPU_GPU_PL,FPGA/03_tri_engine_adaptive/tri_engine_adaptive_scheduler.hpp,Run full sweep & generate FPGA/FPGA_result/
