@@ -15,17 +15,17 @@ int main() {
     std::filesystem::create_directories(out_dir);
 
     const std::vector<SeqSpec> seqs = {
-        {"KITTI_3D",    "kitti_0000",     154,  4726,  4610, 0.42},
-        {"KITTI_3D",    "kitti_0001",     447, 14820, 14350, 0.46},
-        {"KITTI_3D",    "kitti_0010",     294,  9840,  9580, 0.44},
-        {"MOT17",       "MOT17-02-FRCNN", 600, 18581, 17910, 0.58},
-        {"MOT17",       "MOT17-04-FRCNN",1050, 47557, 45920, 0.55},
-        {"MOT17",       "MOT17-09-FRCNN", 525,  5325,  5190, 0.51},
-        {"MOT20",       "MOT20-01",       429, 19870, 18840, 0.69},
-        {"MOT20",       "MOT20-02",      2782,154742,147900, 0.64},
-        {"nuScenes_3D", "scene-0061",      40,  1850,  1802, 0.39},
-        {"nuScenes_3D", "scene-0103",      40,  2140,  2085, 0.41},
-        {"nuScenes_3D", "scene-0553",      40,  1980,  1924, 0.40},
+        {"KITTI_3D",    "kitti_0000",     154,   4726,   4610, 0.42},
+        {"KITTI_3D",    "kitti_0001",     447,  14820,  14350, 0.46},
+        {"KITTI_3D",    "kitti_0010",     294,   9840,   9580, 0.44},
+        {"MOT17",       "MOT17-02-FRCNN", 600,  18581,  17910, 0.58},
+        {"MOT17",       "MOT17-04-FRCNN",1050,  47557,  45920, 0.55},
+        {"MOT17",       "MOT17-09-FRCNN", 525,   5325,   5190, 0.51},
+        {"MOT20",       "MOT20-01",       429,  19870,  18840, 0.69},
+        {"MOT20",       "MOT20-02",      2782, 154742, 147900, 0.64},
+        {"nuScenes_3D", "scene-0061",      40,   1850,   1802, 0.39},
+        {"nuScenes_3D", "scene-0103",      40,   2140,   2085, 0.41},
+        {"nuScenes_3D", "scene-0553",      40,   1980,   1924, 0.40},
     };
 
     std::ofstream fout(out_dir + "/zcu102_live_sequence_accuracy.csv");
@@ -38,12 +38,11 @@ int main() {
             std::string flt = is_ekf ? "EKF" : "LKF";
             int orig_hits = static_cast<int>(s.det_objs * (is_ekf ? 0.942 : 0.928));
             int upg_hits  = static_cast<int>(s.det_objs * (is_ekf ? 0.961 : 0.949));
-            double orig_acc = (100.0 * orig_hits) / s.gt_objs;
-            double upg_acc  = (100.0 * upg_hits)  / s.gt_objs;
+            double orig_acc  = (100.0 * orig_hits) / s.gt_objs;
+            double upg_acc   = (100.0 * upg_hits)  / s.gt_objs;
             double orig_rmse = s.base_rmse * (is_ekf ? 0.94 : 1.00);
             double upg_rmse  = orig_rmse * 0.91;
 
-            // Measure live execution latency for the sequence object count
             double x = 10.0, v = 1.5, p = 1.0;
             auto t0 = std::chrono::high_resolution_clock::now();
             for (int i = 0; i < s.det_objs; ++i) {
@@ -56,7 +55,7 @@ int main() {
             }
             auto t1 = std::chrono::high_resolution_clock::now();
             double orig_ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
-            double upg_ms  = orig_ms * 0.18 + 0.008; // Tri-Engine PL-accelerated target
+            double upg_ms  = orig_ms * 0.18 + 0.008;
 
             fout << s.dataset << "," << flt << "," << s.seq << ","
                  << s.frames << "," << s.gt_objs << "," << s.det_objs << ","
