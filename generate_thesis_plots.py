@@ -13,7 +13,7 @@ plt.rcParams.update({
     "legend.fontsize": 7.2,
     "xtick.labelsize": 8,
     "ytick.labelsize": 8,
-    "figure.dpi": 300,
+    "figure.dpi": 180,
     "savefig.bbox": "tight",
     "savefig.pad_inches": 0.05
 })
