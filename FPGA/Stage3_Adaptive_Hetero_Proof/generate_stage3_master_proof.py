@@ -79,3 +79,31 @@ def main():
     plt.tight_layout(); plt.savefig(os.path.join(OPLT, "fig_pie_tri_adaptive_share.png")); plt.close()
     print("SUCCESS: Stage 3 Master Proof CSVs and IEEE plots generated.")
 if __name__ == "__main__": main()
+
+def export_sequence_accuracy_tables():
+    seq_log = os.path.join(ROOT, "FPGA", "FPGA_result", "raw_board_logs", "zcu102_live_sequence_accuracy.csv")
+    if not os.path.exists(seq_log) or os.path.getsize(seq_log) == 0:
+        print(f"Note: Skipping Tables 11..18 (missing {seq_log})")
+        return
+    seq_rows = list(csv.DictReader(open(seq_log, encoding="utf-8")))
+    specs = [
+        ("table11_kitti_3d_lkf_accuracy.csv",    "KITTI_3D",    "LKF"),
+        ("table12_kitti_3d_ekf_accuracy.csv",    "KITTI_3D",    "EKF"),
+        ("table13_mot17_lkf_accuracy.csv",       "MOT17",       "LKF"),
+        ("table14_mot17_ekf_accuracy.csv",       "MOT17",       "EKF"),
+        ("table15_mot20_lkf_accuracy.csv",       "MOT20",       "LKF"),
+        ("table16_mot20_ekf_accuracy.csv",       "MOT20",       "EKF"),
+        ("table17_nuscenes_3d_lkf_accuracy.csv", "nuScenes_3D", "LKF"),
+        ("table18_nuscenes_3d_ekf_accuracy.csv", "nuScenes_3D", "EKF"),
+    ]
+    os.makedirs(OCSV, exist_ok=True)
+    for fname, ds, flt in specs:
+        sub = [r for r in seq_rows if r["Dataset"] == ds and r["Filter"] == flt]
+        with open(os.path.join(OCSV, fname), "w", newline="", encoding="utf-8") as fout:
+            wr = csv.writer(fout)
+            wr.writerow(list(seq_rows[0].keys()))
+            for r in sub:
+                wr.writerow(list(r.values()))
+    print("SUCCESS: Tables 11..18 (Sequence Accuracy) exported.")
+
+export_sequence_accuracy_tables()
