@@ -1,7 +1,12 @@
-﻿set proj_dir "$::env(HOME)/Desktop/Hardwareacceleration/FPGA/vivado_projects/zcu102_kf_rtl"
-set rtl_dir  "$::env(HOME)/Desktop/Hardwareacceleration/FPGA/Stage1_Pure_PL_FPGA/rtl"
-set sch_dir  "$::env(HOME)/Desktop/Hardwareacceleration/FPGA/Stage1_Pure_PL_FPGA/schematics"
-set rpt_dir  "$::env(HOME)/Desktop/Hardwareacceleration/FPGA/FPGA_result/reports"
+set script_dir [file dirname [file normalize [info script]]]
+set fpga_dir   [file normalize "$script_dir/.."]
+set proj_dir   "$fpga_dir/vivado_projects/zcu102_kf_rtl"
+set rtl_dir    "$fpga_dir/Stage1_Pure_PL_FPGA/rtl"
+set sch_dir    "$fpga_dir/Stage1_Pure_PL_FPGA/schematics"
+set rpt_dir    "$fpga_dir/FPGA_result/reports"
+
+file mkdir $sch_dir
+file mkdir $rpt_dir
 
 create_project -force zcu102_kf_rtl $proj_dir -part xczu9eg-ffvb1156-2-e
 add_files [glob "$rtl_dir/*.v"]
