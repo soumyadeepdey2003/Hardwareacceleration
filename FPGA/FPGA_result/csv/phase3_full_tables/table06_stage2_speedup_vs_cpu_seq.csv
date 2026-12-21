@@ -1,0 +1,5 @@
+Filter,Variant,CPU_Seq_x,CPU_Par4_x,PS_GPU_x,PL_FPGA_128b_x,Fixed_CPU_GPU_x,Fixed_CPU_FPGA_x,Fixed_GPU_FPGA_x
+EKF,Original_Baseline,1.000x,1.139x,0.575x,14.690x,1.519x,5.697x,3.836x
+EKF,Upgraded_Lightweight,1.000x,0.999x,0.694x,12.624x,1.332x,4.996x,4.626x
+LKF,Original_Baseline,1.000x,1.250x,0.687x,10.523x,1.667x,6.252x,4.580x
+LKF,Upgraded_Lightweight,1.000x,1.000x,0.735x,12.628x,1.333x,4.998x,4.899x
