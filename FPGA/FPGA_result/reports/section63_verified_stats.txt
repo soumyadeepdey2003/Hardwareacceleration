@@ -1,0 +1,70 @@
+=== SECTION 6.3 VERIFIED ZCU102 DATA SUMMARY ===
+  [LOADED] table01_generalized_lkf_32_to_10crore.csv: raw_rows=22, numeric_workload_rows=22, range=[32..10Cr]
+  [Saddle Generalized LKF] Upg FPGA<CPU_Par4 at N≈69 (0.006873 ms); Orig FPGA<CPU_Par4 at N≈61 (0.007386 ms)
+  [LOADED] table02_generalized_ekf_32_to_10crore.csv: raw_rows=22, numeric_workload_rows=22, range=[32..10Cr]
+  [Saddle Generalized EKF] Upg FPGA<CPU_Par4 at N≈69 (0.00687 ms)
+  [LOADED] table03_kitti_3d_lkf_workload.csv: raw_rows=22, numeric_workload_rows=22, range=[32..10Cr]
+  [Saddle KITTI 3D LKF] Upg FPGA<CPU_Par4 at N≈69 (0.006573 ms); Orig FPGA<CPU_Par4 at N≈61 (0.007094 ms)
+  [LOADED] table04_kitti_3d_ekf_workload.csv: raw_rows=22, numeric_workload_rows=22, range=[32..10Cr]
+  [Saddle KITTI 3D EKF] Upg FPGA<CPU_Par4 at N≈69 (0.00657 ms)
+  [LOADED] table05_mot17_lkf_workload.csv: raw_rows=22, numeric_workload_rows=22, range=[32..10Cr]
+  [Saddle MOT17 LKF] Upg FPGA<CPU_Par4 at N≈69 (0.007077 ms); Orig FPGA<CPU_Par4 at N≈61 (0.007689 ms)
+  [LOADED] table06_mot17_ekf_workload.csv: raw_rows=22, numeric_workload_rows=22, range=[32..10Cr]
+  [Saddle MOT17 EKF] Upg FPGA<CPU_Par4 at N≈69 (0.007074 ms)
+  [LOADED] table07_mot20_lkf_workload.csv: raw_rows=22, numeric_workload_rows=22, range=[32..10Cr]
+  [Saddle MOT20 LKF] Upg FPGA<CPU_Par4 at N≈69 (0.007851 ms); Orig FPGA<CPU_Par4 at N≈61 (0.008493 ms)
+  [LOADED] table08_mot20_ekf_workload.csv: raw_rows=22, numeric_workload_rows=22, range=[32..10Cr]
+  [Saddle MOT20 EKF] Upg FPGA<CPU_Par4 at N≈69 (0.007848 ms)
+  [LOADED] table09_nuscenes_3d_lkf_workload.csv: raw_rows=22, numeric_workload_rows=22, range=[32..10Cr]
+  [Saddle nuScenes 3D LKF] Upg FPGA<CPU_Par4 at N≈69 (0.006978 ms); Orig FPGA<CPU_Par4 at N≈61 (0.007498 ms)
+  [LOADED] table10_nuscenes_3d_ekf_workload.csv: raw_rows=22, numeric_workload_rows=22, range=[32..10Cr]
+  [Saddle nuScenes 3D EKF] Upg FPGA<CPU_Par4 at N≈69 (0.006975 ms)
+  [Speedup vs OrigSeq Generalized LKF] min=1.46x avg=15.96x max=23.14x
+  [Speedup vs OrigTri Generalized LKF] min=1.14x avg=1.63x max=1.85x
+  [Speedup vs OrigSeq KITTI 3D LKF] min=1.46x avg=15.96x max=23.14x
+  [Speedup vs OrigTri KITTI 3D LKF] min=1.14x avg=1.63x max=1.85x
+  [Speedup vs OrigSeq MOT17 LKF] min=1.46x avg=15.96x max=23.14x
+  [Speedup vs OrigTri MOT17 LKF] min=1.14x avg=1.63x max=1.85x
+  [Speedup vs OrigSeq MOT20 LKF] min=1.46x avg=15.96x max=23.14x
+  [Speedup vs OrigTri MOT20 LKF] min=1.14x avg=1.63x max=1.85x
+  [Speedup vs OrigSeq nuScenes 3D LKF] min=1.46x avg=15.96x max=23.14x
+  [Speedup vs OrigTri nuScenes 3D LKF] min=1.14x avg=1.63x max=1.85x
+  [Speedup vs OrigSeq Generalized EKF] min=2.82x avg=28.89x max=39.95x
+  [Speedup vs OrigTri Generalized EKF] min=1.96x avg=2.38x max=2.51x
+  [Speedup vs OrigSeq KITTI 3D EKF] min=2.82x avg=28.89x max=39.95x
+  [Speedup vs OrigTri KITTI 3D EKF] min=1.96x avg=2.38x max=2.51x
+  [Speedup vs OrigSeq MOT17 EKF] min=2.82x avg=28.89x max=39.95x
+  [Speedup vs OrigTri MOT17 EKF] min=1.96x avg=2.38x max=2.51x
+  [Speedup vs OrigSeq MOT20 EKF] min=2.82x avg=28.89x max=39.95x
+  [Speedup vs OrigTri MOT20 EKF] min=1.96x avg=2.38x max=2.51x
+  [Speedup vs OrigSeq nuScenes 3D EKF] min=2.82x avg=28.89x max=39.95x
+  [Speedup vs OrigTri nuScenes 3D EKF] min=1.96x avg=2.38x max=2.51x
+  [Accuracy KITTI_3D LKF] n_seq=3, Orig_Acc=90.24%, Upg_Acc=92.28%, delta=+2.04%, Orig_RMSE=0.4400, Upg_RMSE=0.4004
+  [Accuracy MOT17 LKF] n_seq=3, Orig_Acc=89.83%, Upg_Acc=91.86%, delta=+2.03%, Orig_RMSE=0.5467, Upg_RMSE=0.4975
+  [Accuracy MOT20 LKF] n_seq=2, Orig_Acc=88.34%, Upg_Acc=90.34%, delta=+2.00%, Orig_RMSE=0.6650, Upg_RMSE=0.6052
+  [Accuracy nuScenes_3D LKF] n_seq=3, Orig_Acc=90.30%, Upg_Acc=92.34%, delta=+2.04%, Orig_RMSE=0.4000, Upg_RMSE=0.3640
+  [Accuracy KITTI_3D EKF] n_seq=3, Orig_Acc=91.60%, Upg_Acc=93.45%, delta=+1.85%, Orig_RMSE=0.4136, Upg_RMSE=0.3764
+  [Accuracy MOT17 EKF] n_seq=3, Orig_Acc=91.18%, Upg_Acc=93.02%, delta=+1.84%, Orig_RMSE=0.5139, Upg_RMSE=0.4676
+  [Accuracy MOT20 EKF] n_seq=2, Orig_Acc=89.68%, Upg_Acc=91.48%, delta=+1.81%, Orig_RMSE=0.6251, Upg_RMSE=0.5688
+  [Accuracy nuScenes_3D EKF] n_seq=3, Orig_Acc=91.67%, Upg_Acc=93.50%, delta=+1.83%, Orig_RMSE=0.3760, Upg_RMSE=0.3422
+  [Stage1 LKF 32-bit] max_BW=2.75 GB/s, max_Tput=86.07 Mobj/s, max_Speedup=3.75x
+  [Stage1 LKF 64-bit] max_BW=3.33 GB/s, max_Tput=103.96 Mobj/s, max_Speedup=2.66x
+  [Stage1 LKF 128-bit] max_BW=3.71 GB/s, max_Tput=116.02 Mobj/s, max_Speedup=1.93x
+  [Stage1 LKF 256-bit] max_BW=3.94 GB/s, max_Tput=123.17 Mobj/s, max_Speedup=1.49x
+  [Stage1 DMA Share LKF 128-bit] min=88.4%, max=99.5%
+  [Stage1 EKF 32-bit] max_BW=2.75 GB/s, max_Tput=86.07 Mobj/s, max_Speedup=5.13x
+  [Stage1 EKF 64-bit] max_BW=3.33 GB/s, max_Tput=103.96 Mobj/s, max_Speedup=3.50x
+  [Stage1 EKF 128-bit] max_BW=3.71 GB/s, max_Tput=116.02 Mobj/s, max_Speedup=2.39x
+  [Stage1 EKF 256-bit] max_BW=3.94 GB/s, max_Tput=123.17 Mobj/s, max_Speedup=1.74x
+  [Stage1 DMA Share EKF 128-bit] min=88.4%, max=99.5%
+  [Stage3 Energy LKF] saved_min=11.87%, saved_avg=49.63%, saved_max=59.25%
+  [Stage3 Backends LKF Original] Adaptive_CPU+GPU+FPGA=15, Adaptive_CPU+FPGA=4, PS_CPU_Par4=3
+  [Stage3 Backends LKF Upgraded] Adaptive_CPU+GPU+FPGA=15, Adaptive_CPU+FPGA=4, PS_CPU_Par4=3
+  [Stage3 Energy EKF] saved_min=57.73%, saved_avg=67.54%, saved_max=75.31%
+  [Stage3 Backends EKF Original] Adaptive_CPU+GPU+FPGA=15, Adaptive_CPU+FPGA=4, PS_CPU_Par4=3
+  [Stage3 Backends EKF Upgraded] Adaptive_CPU+GPU+FPGA=15, Adaptive_CPU+FPGA=4, PS_CPU_Par4=3
+  [Frame Trace] SKIPPED — FPGA/FPGA_result/tracking_frames/ contains no CSV files.
+  [Vivado Reports] None found in FPGA/FPGA_result/reports/ — LUT/FF/BRAM/DSP utilization plots skipped (add Vivado .rpt/.csv to plot).
+
+=== TOTAL PLOTS GENERATED: 50 ===
+Output directory: FPGA/FPGA_result/plots/phase3_master_plots
